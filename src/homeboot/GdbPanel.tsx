@@ -292,7 +292,7 @@ const BootLog = memo(function BootLog({ lines, preview, failed=false }: { lines:
   </div>
 })
 function StartupPanel({ startup, loading }: { startup: GdbStartup; loading: boolean }) {
-  const { stage, detail, loadedBytes, totalBytes, startedAt } = startup
+  const { stage, detail, loadedBytes, totalBytes, persistentBytesRead, startedAt } = startup
   const transfer = loadedBytes !== undefined
   const known = totalBytes !== undefined && totalBytes > 0
   return <section className="gd-startup" aria-label="Startup progress">
@@ -300,7 +300,9 @@ function StartupPanel({ startup, loading }: { startup: GdbStartup; loading: bool
     {detail && <div className="gd-boot-detail">{detail}</div>}
     {transfer && <div className="gd-boot-transfer">
       {known && <progress aria-label={stageNames[stage]} value={Math.min(loadedBytes, totalBytes)} max={totalBytes}/>}
-      <span>{formatBytes(loadedBytes)}{known ? ' / ' + formatBytes(totalBytes) : ''}</span>
+      <span>{formatBytes(loadedBytes)}{known && ' / ' + formatBytes(totalBytes)}
+        {(stage==='debugger'||stage==='pwndbg') && ' read'}
+        {!!persistentBytesRead && ' · ' + formatBytes(persistentBytesRead) + ' from browser cache'}</span>
     </div>}
     {startup.lines.length > 0 && <BootLog lines={startup.lines} preview failed={!loading}/>}
   </section>

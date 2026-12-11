@@ -382,19 +382,20 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       }finally{frame.off()}
       if(!existing)throw Error('Linux did not return the resident zm.md PID.')
     }
-    report({stage:'debugger',detail:'Starting GNU GDB'})
     let startingPlugin=false
-    if(assets.variant==='indexed'){
-      // Sample host-side counters during both phases of startup. Reading these
-      // counters issues no requests to Linux and adds no work to the target.
-      let reported=-1
-      startupStatsTimer=setInterval(()=>{
-        const {bytesLoaded,chunksLoaded}=assets.stats
-        if(bytesLoaded===reported)return
-        reported=bytesLoaded
-        report({stage:startingPlugin?'pwndbg':'debugger',detail:`Loading ${startingPlugin?'Pwndbg':'GNU GDB'} · ${chunksLoaded} runtime blocks loaded`,loadedBytes:bytesLoaded})
-      },500)
+    const reportDebuggerProgress=()=>{
+      const stage=startingPlugin?'pwndbg':'debugger'
+      if(assets.variant!=='indexed'){
+        report({stage,detail:startingPlugin?'Loading Pwndbg':'Starting GNU GDB'})
+        return
+      }
+      const {bytesLoaded,chunksLoaded,persistentBytesRead}=assets.stats
+      const previous=state.startup
+      if(previous.stage===stage && previous.loadedBytes===bytesLoaded && previous.persistentBytesRead===persistentBytesRead)return
+      report({stage,detail:`${chunksLoaded} runtime blocks read`,loadedBytes:bytesLoaded,persistentBytesRead})
     }
+    reportDebuggerProgress()
+    if(assets.variant==='indexed')startupStatsTimer=setInterval(reportDebuggerProgress,500)
     const child=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}),90_000)
     void child.ended.catch(()=>{})
     mi=createMi(child,{onRecord:r=>{
@@ -405,7 +406,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     // If it fails the page keeps running and no bare prompt is published.
     await mi.request('-gdb-set pagination off',300_000);await ask('-gdb-set confirm off')
     startingPlugin=true
-    report({stage:'pwndbg',detail:'Loading Pwndbg'})
+    reportDebuggerProgress()
     let prompt:string
     try{
       await cli('source /assets/pwndbg-bootstrap.py')

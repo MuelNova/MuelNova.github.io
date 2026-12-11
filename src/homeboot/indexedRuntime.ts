@@ -6,7 +6,11 @@ import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
 export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
 export type IndexedReference = {version:1; index:RuntimeBlob}
 export type StartupReference = {version:1;indexSha256:string;pageSize:number;packs:(RuntimeBlob & {pages:number[]})[]}
-type RuntimeOptions = {cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
+export interface RuntimeBlobCache {
+  read(ref:RuntimeBlob):Promise<Uint8Array<ArrayBuffer>|undefined>
+  write(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>):Promise<void>
+}
+type RuntimeOptions = {blobCache?:RuntimeBlobCache;cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
 export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>
 type Item = ['d',number] | ['f',number,number,number] | ['l',number,string] | ['h',string]
 type Index = {version:1;chunkSize:number;total:number;interp:string;chunks:RuntimeBlob[];entries:Record<string,Item>}
@@ -19,14 +23,10 @@ function validBlob(b:RuntimeBlob,max:number){return b&&/^[0-9a-f]{64}$/.test(b.s
 const fsError=(code:string)=>Object.assign(new Error(code),{code})
 const bad=()=>new Error('Invalid indexed Pwndbg runtime.')
 
-async function verified(ref:RuntimeBlob, get:RuntimeBlobReader, signal:AbortSignal) {
-  signal.throwIfAborted()
-  const bytes=await get(ref,signal)
+async function checkBlob(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>){
   if(bytes.byteLength!==ref.size)throw Error('Pwndbg blob size mismatch.')
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
   if(hash!==ref.sha256)throw Error('Pwndbg blob integrity check failed.')
-  signal.throwIfAborted()
-  return bytes
 }
 async function inflate(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>,signal:AbortSignal){
   signal.throwIfAborted()
@@ -70,7 +70,31 @@ function startupPlan(startup:StartupReference|undefined, indexHash:string, total
 
 export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobReader,signal:AbortSignal,options:RuntimeOptions={}){
   if(ref?.version!==1||!validBlob(ref.index,MAX_INDEX))throw bad()
-  const index:Index=JSON.parse(new TextDecoder().decode(await inflate(ref.index,await verified(ref.index,get,signal),signal)))
+  const stats={bytesLoaded:ref.index.size,chunksLoaded:0,persistentBytesRead:0,cacheHits:0,cachedBytes:0,compressedCacheHits:0,compressedCachedBytes:0,inflations:0}
+  async function verified(blob:RuntimeBlob,abort:AbortSignal){
+    abort.throwIfAborted()
+    const store=options.blobCache
+    if(store){
+      try{
+        const cached=await store.read(blob)
+        if(cached){
+          await checkBlob(blob,cached)
+          abort.throwIfAborted()
+          stats.persistentBytesRead+=cached.length
+          return cached
+        }
+      }catch{ /* A damaged or unavailable disk copy can be replaced from the asset. */ }
+      abort.throwIfAborted()
+    }
+    const bytes=await get(blob,abort)
+    await checkBlob(blob,bytes)
+    abort.throwIfAborted()
+    // Finish the write before reporting this block as loaded, including the last one before a reload.
+    if(store)await store.write(blob,bytes).catch(()=>{})
+    abort.throwIfAborted()
+    return bytes
+  }
+  const index:Index=JSON.parse(new TextDecoder().decode(await inflate(ref.index,await verified(ref.index,signal),signal)))
   if(index?.version!==1||!whole(index.chunkSize,MAX_CHUNK)||index.chunkSize<1||!whole(index.total,2500_000_000)||index.total<1||
     !Array.isArray(index.chunks)||index.chunks.length>16384||index.chunks.length!==Math.ceil(index.total/index.chunkSize)||
     !index.chunks.every((b,i)=>validBlob(b,MAX_CHUNK)&&b.rawSize===Math.min(index.total-i*index.chunkSize,index.chunkSize))||
@@ -110,7 +134,6 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
   }
   const startup=startupPlan(options.startup,ref.index.sha256,index.total)
   const unavailablePacks=new Set<string>()
-  const stats={bytesLoaded:ref.index.size,chunksLoaded:0,cacheHits:0,cachedBytes:0,compressedCacheHits:0,compressedCachedBytes:0,inflations:0}
   const cache=new Map<string,Uint8Array<ArrayBuffer>>(),packed=new Map<string,Uint8Array<ArrayBuffer>>(),pending=new Map<string,Promise<Uint8Array<ArrayBuffer>>>()
   function touch(map:Map<string,Uint8Array<ArrayBuffer>>,key:string){
     const hit=map.get(key);if(hit){map.delete(key);map.set(key,hit)}return hit
@@ -146,7 +169,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
       if(!speculative&&downloading.speculative&&!startup?.packs.has(key))return downloading.task.catch(()=>compressed(blob,false))
       return downloading.task
     }
-    const task=verified(blob,get,lifetime.signal).then(bytes=>{
+    const task=verified(blob,lifetime.signal).then(bytes=>{
       lifetime.signal.throwIfAborted()
       stats.chunksLoaded++;stats.bytesLoaded+=bytes.length
       remember(packed,key,bytes,maxPacked,'compressedCachedBytes')

@@ -42,9 +42,14 @@ function indexedFixture(){
   const text='GDB!'+'-'.repeat(2*32768),chunk=pack(text),page=pack(text.slice(0,32768))
   const index=pack(JSON.stringify({
     version:1,chunkSize:text.length,total:text.length,interp:'/opt/pwndbg/bin/pwndbg',chunks:[chunk.ref],
-    entries:{'/':['d',493],'/bin':['d',493],'/bin/pwndbg':['f',493,0,4]},
+    entries:{'/':['d',493],'/bin':['d',493],'/bin/pwndbg':['f',493,0,4],'/late':['f',420,32768,4]},
   }))
   return {chunk,page,index,manifest:{version:1,indexed:{version:1,index:index.ref}}}
+}
+
+function trustPageMap(t,plan){
+  globalThis.__ZM_STARTUP_PACKS_SHA256__=createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+  t.after(()=>{delete globalThis.__ZM_STARTUP_PACKS_SHA256__})
 }
 
 for(const [name,matches,saveData,withPages=false,trusted=true] of [
@@ -60,8 +65,7 @@ for(const [name,matches,saveData,withPages=false,trusted=true] of [
     const {chunk,page,index,manifest}=indexedFixture()
     if(withPages){
       manifest.startup={version:1,indexSha256:index.ref.sha256,pageSize:32768,packs:[{...page.ref,pages:[0]}]}
-      globalThis.__ZM_STARTUP_PACKS_SHA256__=createHash('sha256').update(JSON.stringify(manifest.startup)).digest('hex')
-      t.after(()=>{delete globalThis.__ZM_STARTUP_PACKS_SHA256__})
+      trustPageMap(t,manifest.startup)
       if(!trusted)manifest.startup.packs[0].pages[0]=1
     }
     t.mock.property(gdbStartupProfile,'indexSha256',matches?index.ref.sha256:'0'.repeat(64))
@@ -92,3 +96,105 @@ for(const [name,matches,saveData,withPages=false,trusted=true] of [
     assert.equal(Buffer.from(await read).toString(),'GDB!')
   })
 }
+
+function persistentFixture(t){
+  const {index,page,chunk,manifest}=indexedFixture()
+  manifest.startup={version:1,indexSha256:index.ref.sha256,pageSize:32768,packs:[{...page.ref,pages:[0]}]}
+  trustPageMap(t,manifest.startup)
+  t.mock.getter(globalThis,'navigator',()=>({connection:{saveData:true}}))
+  const manifestUrl='/lab/gdb-runtime/manifest.json'
+  const urls=[index,page,chunk].map(({ref})=>'/lab/gdb-runtime/indexed/'+ref.sha256+'.gz.bin')
+  const served=new Map(urls.map((url,i)=>[url,[index,page,chunk][i].bytes]))
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls.push(url)
+    if(url===manifestUrl)return Response.json(manifest)
+    assert.ok(served.has(url),'Unexpected fetch '+url)
+    return new Response(served.get(url))
+  })
+  const stored=new Map()
+  const cache={
+    async match(url){return stored.has(url)?new Response(stored.get(url)):undefined},
+    async put(url,response){stored.set(url,new Uint8Array(await response.arrayBuffer()))},
+  }
+  const names=new Set()
+  const storage={
+    async open(name){names.add(name);return cache},
+    async keys(){return [...names]},
+    async delete(name){return names.delete(name)},
+  }
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'caches')
+  Object.defineProperty(globalThis,'caches',{configurable:true,value:storage})
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,'caches',previous);else delete globalThis.caches})
+  async function start(){
+    const life=new AbortController()
+    t.after(()=>life.abort())
+    const runtime=await loadGdbAssets(life.signal,undefined,{sdk:{},source:'',elf:new Uint8Array()})
+    async function read(path){return Buffer.from(await runtime.runtimeFs.open(path,{read:true}).read(0,4)).toString()}
+    return {life,runtime,read}
+  }
+  return {start,cache,stored,served,calls,urls,manifestUrl}
+}
+
+test('reloading fetches the manifest and reuses the saved index, startup pack and ordinary block',async t=>{
+  const {start,calls,urls,served,stored,manifestUrl}=persistentFixture(t)
+  const cold=await start()
+  assert.deepEqual(calls,[manifestUrl,urls[0]])
+  assert.equal(await cold.read('/bin/pwndbg'),'GDB!')
+  assert.deepEqual(calls,[manifestUrl,...urls.slice(0,2)])
+  assert.equal(await cold.read('/late'),'----')
+  assert.deepEqual(calls,[manifestUrl,...urls])
+  assert.deepEqual([...stored.keys()],urls)
+  assert.equal(cold.runtime.stats.persistentBytesRead,0)
+  cold.life.abort()
+  calls.length=0
+  const warm=await start()
+  assert.equal(await warm.read('/bin/pwndbg'),'GDB!')
+  assert.equal(await warm.read('/late'),'----')
+  assert.deepEqual(calls,[manifestUrl])
+  const bytes=[...served.values()].reduce((sum,data)=>sum+data.length,0)
+  assert.equal(warm.runtime.stats.persistentBytesRead,bytes)
+})
+
+test('a damaged saved block is downloaded again, verified and repaired for the following reload',async t=>{
+  const {start,calls,urls,served,stored,manifestUrl}=persistentFixture(t)
+  const cold=await start()
+  assert.equal(await cold.read('/bin/pwndbg'),'GDB!')
+  cold.life.abort()
+  stored.get(urls[1])[0]^=1
+  calls.length=0
+  const repaired=await start()
+  assert.equal(await repaired.read('/bin/pwndbg'),'GDB!')
+  assert.deepEqual(calls,[manifestUrl,urls[1]])
+  assert.deepEqual(Buffer.from(stored.get(urls[1])),served.get(urls[1]))
+  assert.equal(repaired.runtime.stats.persistentBytesRead,served.get(urls[0]).length)
+  repaired.life.abort()
+  calls.length=0
+  assert.equal(await (await start()).read('/bin/pwndbg'),'GDB!')
+  assert.deepEqual(calls,[manifestUrl])
+})
+
+test('cache read restrictions and quota exhaustion leave network reads usable',async t=>{
+  const {start,cache,calls,urls,stored,manifestUrl}=persistentFixture(t)
+  t.mock.method(cache,'match',async()=>{throw new DOMException('Read denied','SecurityError')})
+  t.mock.method(cache,'put',async()=>{throw new DOMException('No space','QuotaExceededError')})
+  const fresh=await start()
+  assert.equal(await fresh.read('/bin/pwndbg'),'GDB!')
+  assert.deepEqual(calls,[manifestUrl,...urls.slice(0,2)])
+  assert.equal(fresh.runtime.stats.persistentBytesRead,0)
+  assert.equal(stored.size,0)
+  assert.equal(cache.put.mock.callCount(),2)
+})
+
+test('invalid network bytes never reach persistent storage',async t=>{
+  const {start,cache,urls,served,stored}=persistentFixture(t)
+  const write=t.mock.method(cache,'put')
+  const original=served.get(urls[0]),invalid=Buffer.from(original)
+  invalid[0]^=1
+  served.set(urls[0],invalid)
+  await assert.rejects(start(),/integrity/)
+  assert.equal(write.mock.callCount(),0)
+  assert.equal(stored.size,0)
+  served.set(urls[0],original)
+  assert.equal(await (await start()).read('/bin/pwndbg'),'GDB!')
+})

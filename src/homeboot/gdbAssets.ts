@@ -1,6 +1,7 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
 import type {openIndexedRuntime,IndexedReference,StartupReference} from './indexedRuntime.ts'
+import {browserBlobCache} from './gdbBlobCache.ts'
 import {gdbStartupProfile} from './gdbStartupProfile.ts'
 import {dataSaverEnabled} from './debuggerPrewarm.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
@@ -49,10 +50,12 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
       // Immutable filenames enable HTTP cache reuse across fresh guests.
       // Use this indexed manifest as published: never hide a corrupted chunk.
       report?.({stage:'download',detail:'Reading runtime index'})
+      const startup=await trustedStartup(m.startup)
+      const generation=startup?__ZM_STARTUP_PACKS_SHA256__:m.indexed.index?.sha256
       const indexed=await openIndexedRuntime(m.indexed,async(blob,abort)=>{
         const raw=await (await get('gdb-runtime/indexed/'+blob.sha256+'.gz.bin',abort,true)).arrayBuffer()
         return new Uint8Array(raw)
-      },signal,{startup:await trustedStartup(m.startup)})
+      },signal,{startup,blobCache:browserBlobCache(generation)})
       report?.({stage:'verify',detail:'Runtime index verified',loadedBytes:m.indexed.index.size,totalBytes:m.indexed.index.size})
       if (!dataSaverEnabled(globalThis.navigator)) {
         if(indexed.hasStartupPages)void indexed.prefetchStartupPages()
