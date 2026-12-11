@@ -1,43 +1,47 @@
 # MuelNova — muir / Miao Zhao
 
-**Security Researcher · Retired Pwner** · Hacking 4 fun!
-
-> Security Researcher at THU@vul337 & PKU@pkucclab · Pwner@天枢Dubhe (retired) & PKUCC
+**Algorithm engineer at miHoYo · post-training** · retired CTF pwner · Hacking 4 fun!
 
 - 📧 muel@nova.gal · 🐙 [github.com/MuelNova](https://github.com/MuelNova) · ✍️ [nova.gal/blog](https://nova.gal/blog/) · 🐦 [x.com/NovaNoir_](https://x.com/NovaNoir_)
 - 🔐 GPG: `6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441`
 
-## Experience / Education
+## Experience and education
 
-| 时间 | 经历 |
-| --- | --- |
-| now | Kimi Security Intern — Moonshot AI（月之暗面） |
-| now | Security Researcher — vul337 @ THU · CCLab @ PKU |
-| 2025 → | 北京大学计算机学院 硕士 |
-| 2021–2025 | 北京邮电大学 网络空间安全 本科 · CTF / PWN（天枢Dubhe） |
+| Dates | Role or degree | Organization |
+| --- | --- | --- |
+| Present | Algorithm engineer, post-training | miHoYo |
+| May–Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |
+| May–Jul 2025 | Endpoint detection benchmarking | PKU Changsha Institute |
+| Feb 2024–present | Research intern | vul337, Tsinghua University |
+| Sep 2025–present | M.S. in computer science | Peking University |
+| Sep 2021–Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |
+
+At Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.
+
+First in the university division at Real World CTF in 2024.
 
 ## Interests
 
-- **Memory Safety** — 缓解机制与利用原语的攻防军备赛
-- **Kernel & Offense** — 从漏洞到 shell：userland / kernel pwn
-- **Hacker DX** — 让下一个 exploit 写得更快的工具链
+- **Memory safety** — I'm interested in which bugs a mitigation catches and which ones slip through.
+- **Kernel debugging** — At Tsinghua, I use Intel PT to compare Windows kernel traces.
+- **Reverse engineering** — I worked on AIDA's navigation between VS Code and IDA for comparing binaries.
 
 ## Projects
 
-- **[PwNo](https://github.com/MuelNova/PwNo)** ★13 — pwntools 扩展，开箱即用，完整类型注解
-- **[NoPwnDocker](https://github.com/MuelNova/NoPwnDocker)** ★11 — 一键 pwn 环境（Ubuntu 16.04 → 24.04）
-- **[Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo)** — CTF kernel 利用：笔记 / PoC / writeup
-- **[glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug)** — 自动为 gdb attach 的进程加载调试符号
-- **[NoKrnDocker](https://github.com/MuelNova/NoKrnDocker)** — kernel 调试 docker
-- **[pastebin-worker](https://github.com/MuelNova/pastebin-worker)** — Cloudflare Workers 上的 pastebin + CLI
+- **[PwNo](https://github.com/MuelNova/PwNo)** ★13 — A pwntools extension with type hints for pwn scripts.
+- **[NoPwnDocker](https://github.com/MuelNova/NoPwnDocker)** ★11 — Docker setups for pwn on Ubuntu 16.04 through 24.04.
+- **[Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo)** — Notes, demos and writeups for kernel CTF challenges.
+- **[glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug)** — Loads glibc debug symbols when GDB attaches.
+- **[NoKrnDocker](https://github.com/MuelNova/NoKrnDocker)** — A Docker environment for kernel debugging.
+- **[pastebin-worker](https://github.com/MuelNova/pastebin-worker)** — A pastebin on Cloudflare Workers, with a CLI.
 
 ## Side Quests
 
-- **[sts2_typing](https://github.com/MuelNova/sts2_typing)** — 杀戮尖塔2 联机聊天 mod（C#）
-- **[FRU-Sim](https://github.com/MuelNova/FRU-Sim)** — FFXIV 副本模拟器（GDScript）
-- **[rhinebar](https://github.com/MuelNova/rhinebar)** — zebar / GlazeWM 任务栏（ricing）
-- **[ani](https://github.com/MuelNova/ani)** — 一站式弹幕追番平台（Kotlin）
-- **[beancount-gs](https://github.com/MuelNova/beancount-gs)** — beancount 记账 API + 前端（Go）
+- **[sts2_typing](https://github.com/MuelNova/sts2_typing)** — Adds text chat to co-op games of Slay the Spire 2.
+- **[FRU-Sim](https://github.com/MuelNova/FRU-Sim)** — A raid simulator for Final Fantasy XIV.
+- **[rhinebar](https://github.com/MuelNova/rhinebar)** — A Zebar taskbar for GlazeWM.
+- **[ani](https://github.com/MuelNova/ani)** — Anime streaming with synchronized danmaku comments.
+- **[beancount-gs](https://github.com/MuelNova/beancount-gs)** — A REST API and web interface for Beancount.
 
 ## Skills
 

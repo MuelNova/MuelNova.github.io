@@ -8,9 +8,10 @@ MuelNova 的个人主页。浏览器里可以看星图、项目和简历，也�
 
 | 想更新的内容 | 编辑哪一项 |
 | --- | --- |
-| 当前公司、团队、职位 | `work`，用于 About 资料卡、Journey、身份星和简历 |
+| 当前公司、职位和方向 | `work`，用于首页、About、Journey、身份星和简历 |
+| 以前的实习和学历 | `internship`、`experience` 和 `education`，供履历和简历共用 |
 | 署名、联系地址、About 自述 | `profile`、`socials`、`about.paragraphs` |
-| 项目 | `projects` 或 `sideProjects`。每个条目有网页介绍，`cvDesc` 用于简历，`skyDesc` 用于默认星图卡片 |
+| 项目 | `projects` 或 `sideProjects`。简历默认复用 `desc`，需要短版时填 `cvDesc`，星图卡片使用 `skyDesc` |
 | 技能、兴趣、简历专用文案 | `skills`、`interests`、`cv` |
 
 `npm run dev` 和 `npm run build` 会同步生成 `public/cv.txt`、`public/cv.md`、打印版简历和首页 ELF。也可以运行 `npm run content:sync` 单独更新。提交生成文件时带上 `experiments/home-gdb-target/build-state.json`；这样其他机器可直接复用匹配的 ELF。改动 ELF 数据时需要带 AArch64 后端的 Clang。

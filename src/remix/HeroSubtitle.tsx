@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { PATH } from "./model";
+import { PATH } from "./defaults";
 import { useRemix } from "./useRemix";
 
 export default function HeroSubtitle() {

@@ -9,36 +9,37 @@
   MUELNOVA(1)                   User Commands                  MUELNOVA(1)
 
   [1mNAME[0m
-      muel — security researcher, retired pwner, cat person
+      muel — algorithm engineer, retired CTF pwner, cat person
       (muir / Miao Zhao · ミュエル・ノヴァ)
 
   [1mSYNOPSIS[0m
-      [38;5;87mcurl zm.md[0m              这份纯文本简历（你正在看）
-      [38;5;87mcurl zm.md/cv.md[0m        Markdown 版本
-      [38;5;87mcurl -L zm.md/pdf[0m       PDF 版本（302 重定向）
-      浏览器打开 [4mhttps://zm.md[0m   主页本体 ✦
+      [38;5;87mcurl zm.md[0m              Read the CV in your terminal
+      [38;5;87mcurl zm.md/cv.md[0m        Read the Markdown version
+      [38;5;87mcurl -L zm.md/pdf[0m       Download the PDF
+      [4mhttps://zm.md[0m           Open the homepage in a browser
 
   [1mDESCRIPTION[0m
-      · Security Researcher — THU@vul337 & PKU@pkucclab
-      · Kimi Security Intern @ Moonshot AI
-      · 北京大学计算机学院 硕士在读（BUPT 网络空间安全 本科）
-      · PWNer @ 天枢Dubhe (retired) — 强网拟态 / 西湖论剑 / HGAME
-      · 方向：内存安全、kernel pwn、调试与工具链
+      · Algorithm engineer at miHoYo, working on post-training.
+      · As a reinforcement learning intern on the Kimi team at Moonshot AI (May–Oct 2026), I rebuilt the pipeline that generated roughly 10,000 CTF tasks.
+      · At PKU Changsha Institute, I measured endpoint detection overhead at five workload levels and seven CPU limits.
+      · Security research with vul337 (THU) and CCLab (PKU).
+      · M.S. in computer science in progress at Peking University. B.S. in cybersecurity from BUPT.
+      · CTF with 天枢Dubhe and PKUCC. First in the university division at Real World CTF in 2024.
 
   [1mPROJECTS[0m
-      PwNo ★13               pwntools 扩展，开箱即用，完整类型注解
-      NoPwnDocker ★11        一键 pwn 环境（Ubuntu 16.04 → 24.04）
-      Kernel-Exploit-Dojo    CTF kernel 利用：笔记 / PoC / writeup
-      glibc-all-in-one-gdb-debug  自动为 gdb attach 进程加载调试符号
-      NoKrnDocker            kernel 调试 docker
-      pastebin-worker        Cloudflare Workers 上的 pastebin + CLI
+      PwNo ★13               A pwntools extension with type hints for pwn scripts.
+      NoPwnDocker ★11        Docker setups for pwn on Ubuntu 16.04 through 24.04.
+      Kernel-Exploit-Dojo    Notes, demos and writeups for kernel CTF challenges.
+      glibc-all-in-one-gdb-debug  Loads glibc debug symbols when GDB attaches.
+      NoKrnDocker            A Docker environment for kernel debugging.
+      pastebin-worker        A pastebin on Cloudflare Workers, with a CLI.
 
   [1mSIDE QUESTS[0m
-      sts2_typing     杀戮尖塔2 联机聊天 mod (C#)
-      FRU-Sim         FFXIV 副本模拟器 (GDScript)
-      rhinebar        zebar / GlazeWM 任务栏 (ricing)
-      ani             一站式弹幕追番平台 (Kotlin)
-      beancount-gs    beancount 记账 API + 前端 (Go)
+      sts2_typing     Adds text chat to co-op games of Slay the Spire 2.
+      FRU-Sim         A raid simulator for Final Fantasy XIV.
+      rhinebar        A Zebar taskbar for GlazeWM.
+      ani             Anime streaming with synchronized danmaku comments.
+      beancount-gs    A REST API and web interface for Beancount.
 
   [1mENVIRONMENT[0m
       LANG        Python, Go, TypeScript, C++, Rust (learning)

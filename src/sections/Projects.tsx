@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import {hasPaint,useSitePaint} from "@/homeboot/useSiteContent";
 import {safeProjectUrl,type SiteFrame} from "@/homeboot/siteFrame";
-import { PATH } from "@/remix/model";
+import { PATH } from "@/remix/defaults";
 import { useRemix } from "@/remix/useRemix";
 import Section from "@/components/Section";
 import { projects, sectionTitles as headings, sideProjects, sideQuestsTitle as sideTitle } from "@/data/content";

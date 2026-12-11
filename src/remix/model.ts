@@ -1,17 +1,8 @@
-import { heroRole } from "../data/content.ts";
+import { defaultRemixView, PATH, randomRemixSeed, type RemixPath } from "./defaults.ts";
+export { PATH, type RemixPath } from "./defaults.ts";
 
 // All visitor edits, including shell writes, pass through this model. It has no
 // access to the DOM, network, or the project's filesystem.
-export const PATH = Object.freeze({
-  subtitle: "/site/hero/subtitle.txt",
-  phase: "/site/sky/phase.txt",
-  seed: "/site/sky/seed.txt",
-  stars: "/site/sky/stars.json",
-  order: "/site/projects/order.txt",
-  html: "/site/card/index.html",
-  css: "/site/card/style.css",
-} as const);
-export type RemixPath = (typeof PATH)[keyof typeof PATH];
 export type RemixFiles = Record<RemixPath, string>;
 export type RemixPhase = "auto" | "twilight" | "night" | "midnight" | "dawn";
 export type RemixOrder = "main-first" | "side-first";
@@ -38,18 +29,19 @@ const hasControl = (s: string, multiline: boolean) => [...s].some(c => {
 });
 
 function defaultFiles(seed: number): RemixFiles {
+  const view = defaultRemixView(seed);
   return {
-    [PATH.subtitle]: heroRole,
-    [PATH.phase]: "auto",
-    [PATH.seed]: String(seed),
-    [PATH.stars]: "[]",
-    [PATH.order]: "main-first",
-    [PATH.html]: "<article>\n  <small>YOUR SLOT</small>\n  <h2>Hello, sky.</h2>\n  <p>这张卡片留给你。</p>\n</article>",
-    [PATH.css]: "article { padding: 1.25rem; color: #d6fbef; }\nh2 { font-size: 2rem; }",
+    [PATH.subtitle]: view.subtitle,
+    [PATH.phase]: view.phase,
+    [PATH.seed]: String(view.seed),
+    [PATH.stars]: JSON.stringify(view.stars),
+    [PATH.order]: view.order,
+    [PATH.html]: view.html,
+    [PATH.css]: view.css,
   };
 }
 
-export function createRemix(seed: number = Math.floor(Math.random() * 0x1_0000_0000)): RemixState {
+export function createRemix(seed: number = randomRemixSeed()): RemixState {
   if (!isSeed(seed)) return fail("星图种子必须是 0 到 4294967295 之间的整数。");
   const files = defaultFiles(seed);
   return { seed, base: files, events: [], files };

@@ -11,8 +11,7 @@ import "./home.css";
 const Panel = lazy(() => import("./RemixPanel"));
 const Terminal = lazy(() => import("./terminal"));
 
-function initialSession(editable: boolean) {
-  if (!editable) return { state: createRemix(), shared: false, message: "" };
+function initialSession() {
   if (location.hash.startsWith("#remix=")) {
     try { return { state: decodeRemix(location.hash), shared: true, message: "正在查看分享的 Remix。你的本地版本保持不变。" }; }
     catch { return { state: createRemix(), shared: false, message: "分享内容未通过检查，已打开原版。" }; }
@@ -30,8 +29,8 @@ const constellation = [
   {label:"Zeta", x:29, y:46, color:"cyan"},
 ];
 
-export default function RemixProvider({ children, editable = false }: {children: ReactNode; editable?: boolean}) {
-  const [initial] = useState(() => initialSession(editable));
+export default function RemixProvider({ children }: {children: ReactNode}) {
+  const [initial] = useState(initialSession);
   const [state, setState] = useState(initial.state);
   const snapshot = useRef(state);
   const [isShared, setIsShared] = useState(initial.shared);
@@ -162,7 +161,7 @@ export default function RemixProvider({ children, editable = false }: {children:
   }, [state, isShared]);
   const close = () => { setOpen(false); stopReplay(); };
   return <RemixContext.Provider value={{view,open,replaying:step!==null,hasEdits,
-    editable,activeStar,processes,setStar,launch:openPanel,writeFile}}>
+    editable:true,activeStar,processes,setStar,launch:openPanel,writeFile}}>
     <div className="remix-shell" data-remixing={open || undefined} data-remix-replay={step !== null || undefined}>
       <div className="remix-home-canvas">{children}</div>
       {message && <div className="remix-notice" role="status">{message}{isShared && state.events.length > 0 && <button type="button" className="remix-replay-link" onClick={replay}>{step === null ? "看改动回放" : "停止回放"}</button>}<button type="button" onClick={()=>setMessage("")} aria-label="关闭提示">×</button></div>}

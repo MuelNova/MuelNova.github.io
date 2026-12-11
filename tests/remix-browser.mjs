@@ -76,9 +76,8 @@ function createPage({ mobile = false, hash = '', portable = true, onFetch } = {}
 }
 
 async function openEditor(page) {
-  await page.until(() => page.button('编辑本页', '#cv'))
   assert.equal(page.get('.remix-launch-dock, .remix-cli-launcher'), null)
-  await page.click('编辑本页', '#cv')
+  await page.click('Edit this page', '#cv')
   await page.until(() => page.get(byPanel + ':not([hidden])'))
   assert.doesNotMatch(page.get(byPanel).textContent, /拔掉本站电源|恢复本站供电|站内 CLI/)
 }
@@ -110,7 +109,7 @@ async function editorFlow() {
 
     const originalProject = get('#projects li a').getAttribute('href')
     await click('黎明'); await until(() => get('[data-sky-phase="dawn"]'))
-    await click('添加星座'); await until(() => get('#sky [aria-label="访客星座"]')?.textContent.includes('Vega'))
+    await click('添加星座'); await until(() => get('#sky [aria-label="Visitor constellation"]')?.textContent.includes('Vega'))
     await click('对调项目顺序'); await until(() => get('#projects li a').getAttribute('href') !== originalProject)
     await click('编辑签名文件', byPanel)
     input(get('#rx-editor'), signature)
@@ -148,7 +147,7 @@ async function editorFlow() {
     await until(() => get('#sky').textContent.includes(signature))
     await click('收起页面编辑器')
     await until(() => !get(byPanel + ':not([hidden])'))
-    await click('编辑我的卡片', '#remix-card')
+    await click('Edit my card', '#remix-card')
     await until(() => get('#rx-path')?.value === '/site/card/index.html')
     await click('收起页面编辑器')
 
@@ -188,11 +187,14 @@ async function hostedBootFailure() {
   try {
     // Exercise the packaging check even on test runners that lack JSPI.
     page.w.WebAssembly = Object.assign(Object.create(page.w.WebAssembly), { Suspending: function () {} })
+    // The hosted homepage checks its own runtime after its first paint.
+    await page.until(() => pending.length === 1)
+    pending.shift()()
     await openEditor(page)
     await page.click('Linux', byPanel)
     await page.until(() => page.button('启动 Linux', '[data-rx-terminal]'))
     noPrompt(page)
-    assert.deepEqual(page.requests, [], 'Opening the editor must not start Linux')
+    assert.deepEqual(page.requests, [manifest], 'Opening the editor must not start a second Linux runtime')
     await page.click('启动 Linux', '[data-rx-terminal]')
     await page.until(() => pending.length === 1)
     noPrompt(page)
@@ -208,7 +210,7 @@ async function hostedBootFailure() {
     pending[1]()
     await page.until(() => /未包含 Linux 运行时/.test(page.get('[data-rx-terminal]').textContent))
     noPrompt(page)
-    assert.deepEqual(page.requests, [manifest, manifest], 'Unavailable runtime must not fetch any guest assets')
+    assert.deepEqual(page.requests, [manifest, manifest, manifest], 'Unavailable runtime must not fetch any guest assets')
     await page.click('预设', byPanel)
     await page.click('黎明'); await page.until(() => page.get('[data-sky-phase="dawn"]'))
   } finally { page.close() }

@@ -1,5 +1,3 @@
-.remix-shell { --remix-panel-width:min(420px,38vw); }
-.remix-home-canvas { position:relative; min-width:0; }
 html:has(.remix-shell[data-remixing]) { scroll-snap-type:none; }
 .remix-notice {
   position:fixed; z-index:77; left:.8rem; top:4.7rem; max-width:min(80vw,390px);
@@ -13,7 +11,6 @@ html:has(.remix-shell[data-remixing]) { scroll-snap-type:none; }
 .remix-guest-star { position:absolute; display:grid; justify-items:center; transform:translate(-50%,-50%); }
 .remix-guest-star b { font:1.55rem/1 ui-monospace,monospace; filter:drop-shadow(0 0 5px currentColor); }
 .remix-guest-star small { background:#18162dcc; padding:2px 4px; border-radius:3px; line-height:1.2; font-size:.68rem; }
-.remix-subtitle { max-width:min(94%,48rem); overflow-wrap:anywhere; }
 .remix-shell[data-remixing] .hero-copy:has(.remix-editable) { z-index:31; }
 .remix-inline-title,.remix-title-editor { pointer-events:auto; }
 .remix-inline-title { background:#18152b6e; border-bottom:1px dashed currentColor; color:inherit; padding:.25rem .4rem; cursor:text; }

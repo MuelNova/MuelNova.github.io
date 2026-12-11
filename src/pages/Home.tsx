@@ -1,7 +1,7 @@
-import {memo,useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from "react";
+import {lazy,memo,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from "react";
 import { useHomeBoot, type HomeBoot } from "@/homeboot/useHomeBoot";
 import { useLocation } from "react-router";
-import RemixProvider from "@/remix/RemixProvider";
+import HomeReader from "@/remix/HomeReader";
 import { useRemix } from "@/remix/useRemix";
 import Footer from "@/components/Footer";
 import Nav from "@/components/Nav";
@@ -23,6 +23,16 @@ import {SiteContentProvider} from "@/homeboot/SiteContent";
 import {useSiteShell} from "@/homeboot/useSiteShell";
 import "./homeDebugger.css";
 
+function EditorUnavailable({ children }: { children: ReactNode }) {
+  return <HomeReader>
+    {children}
+    <div role="alert" className="fixed bottom-4 left-4 z-[80] rounded-lg bg-slate-900 px-4 py-3 text-sm text-white">
+      Could not load the page editor. <button type="button" className="underline" onClick={() => window.location.reload()}>Reload to retry</button>
+    </div>
+  </HomeReader>;
+}
+
+const RemixProvider = lazy(() => import("@/remix/RemixProvider").catch(() => ({ default: EditorUnavailable })));
 const Navigation=memo(Nav);
 const PageBody=memo(function PageBody({page,paint,debugging}:{page:HomeBoot['page'];paint:VisiblePaint;debugging:boolean}){
   const shown=(stage:string)=>hasPaint(paint,stage);
@@ -169,5 +179,6 @@ export default function Home() {
   const boot = useHomeBoot();
   const { pathname, hash } = useLocation();
   const editable = pathname === "/remix" || hash.startsWith("#remix=");
-  return <RemixProvider key={String(editable)} editable={editable}><HomeContent boot={boot} /></RemixProvider>;
+  const Provider = editable ? RemixProvider : HomeReader;
+  return <Provider><HomeContent boot={boot} /></Provider>;
 }

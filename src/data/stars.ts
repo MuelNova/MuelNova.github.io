@@ -7,7 +7,7 @@
  * 这里保留的坐标仅作内容锚点与生成兜底参考；想加星直接往数组里加，位置不用管。
  */
 
-import { ctfRole, groups, heroRole, profile, projects, sideProjects, skills, socials, work } from "./content.ts";
+import { ctfRole, groups, heroRole, profile, projects, sideProjects, skills, socials, kernelResearch } from "./content.ts";
 
 export type StarContent =
   | { kind: "text"; title: string; body: string; foot?: string }
@@ -77,7 +77,7 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: `${profile.legalName} · ${profile.alias}`,
-      body: `${groups.thu} @ THU \n${groups.pku} @ PKU \n${work.role} @ ${work.company}\n`,
+      body: `${heroRole}\n${groups.thu} (THU) · ${groups.pkuDisplay} (PKU)`,
       foot: "location: Isekai",
     },
   },
@@ -94,8 +94,8 @@ export const stars: Star[] = [
     drift: 1.2,
     content: {
       kind: "text",
-      title: "Memory Safety & Kernel",
-      body: "Still figuring it out; no papers yet.",
+      title: "Memory safety and kernel debugging",
+      body: kernelResearch,
     },
   },
   {
@@ -114,7 +114,7 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: ctfRole,
-      body: "Spent my undergraduate years at BUPT playing PWN.",
+      body: "I spent my undergrad years at BUPT solving pwn challenges.",
     },
   },
 

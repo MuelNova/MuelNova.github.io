@@ -1108,3 +1108,7 @@ a:focus-visible .nav-star.nav-star-active {
 
 #sky[data-sky-paused] :is(.star-layer,.hero-copy,.sky-layer) *,
 #sky[data-sky-paused] .constellation-line { animation-play-state: paused !important; }
+
+.remix-shell { --remix-panel-width:min(420px,38vw); }
+.remix-home-canvas { position:relative; min-width:0; }
+.remix-subtitle { max-width:min(94%,48rem); overflow-wrap:anywhere; }

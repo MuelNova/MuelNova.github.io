@@ -352,7 +352,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
     .title = "Muel Nova",
     .tint = { 255, 224, 102 },
     .stars = 120,
-    .subtitle = "Security Researcher · Anime Enthusiast (Retired)",
+    .subtitle = "Algorithm engineer at miHoYo · post-training",
     .tagline = "Designed by Kimi K3 · Built by Muel Nova",
     .bg = { 11, 7, 19 },
     .ink = { 244, 239, 255 },
@@ -369,36 +369,37 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "  MUELNOVA(1)                   User Commands                  MUELNOVA(1)\n"
         "\n"
         "  \033[1mNAME\033[0m\n"
-        "      muel — security researcher, retired pwner, cat person\n"
+        "      muel — algorithm engineer, retired CTF pwner, cat person\n"
         "      (muir / Miao Zhao · ミュエル・ノヴァ)\n"
         "\n"
         "  \033[1mSYNOPSIS\033[0m\n"
-        "      \033[38;5;87mcurl zm.md\033[0m              这份纯文本简历（你正在看）\n"
-        "      \033[38;5;87mcurl zm.md/cv.md\033[0m        Markdown 版本\n"
-        "      \033[38;5;87mcurl -L zm.md/pdf\033[0m       PDF 版本（302 重定向）\n"
-        "      浏览器打开 \033[4mhttps://zm.md\033[0m   主页本体 ✦\n"
+        "      \033[38;5;87mcurl zm.md\033[0m              Read the CV in your terminal\n"
+        "      \033[38;5;87mcurl zm.md/cv.md\033[0m        Read the Markdown version\n"
+        "      \033[38;5;87mcurl -L zm.md/pdf\033[0m       Download the PDF\n"
+        "      \033[4mhttps://zm.md\033[0m           Open the homepage in a browser\n"
         "\n"
         "  \033[1mDESCRIPTION\033[0m\n"
-        "      · Security Researcher — THU@vul337 & PKU@pkucclab\n"
-        "      · Kimi Security Intern @ Moonshot AI\n"
-        "      · 北京大学计算机学院 硕士在读（BUPT 网络空间安全 本科）\n"
-        "      · PWNer @ 天枢Dubhe (retired) — 强网拟态 / 西湖论剑 / HGAME\n"
-        "      · 方向：内存安全、kernel pwn、调试与工具链\n"
+        "      · Algorithm engineer at miHoYo, working on post-training.\n"
+        "      · As a reinforcement learning intern on the Kimi team at Moonshot AI (May–Oct 2026), I rebuilt the pipeline that generated roughly 10,000 CTF tasks.\n"
+        "      · At PKU Changsha Institute, I measured endpoint detection overhead at five workload levels and seven CPU limits.\n"
+        "      · Security research with vul337 (THU) and CCLab (PKU).\n"
+        "      · M.S. in computer science in progress at Peking University. B.S. in cybersecurity from BUPT.\n"
+        "      · CTF with 天枢Dubhe and PKUCC. First in the university division at Real World CTF in 2024.\n"
         "\n"
         "  \033[1mPROJECTS\033[0m\n"
-        "      PwNo ★13               pwntools 扩展，开箱即用，完整类型注解\n"
-        "      NoPwnDocker ★11        一键 pwn 环境（Ubuntu 16.04 → 24.04）\n"
-        "      Kernel-Exploit-Dojo    CTF kernel 利用：笔记 / PoC / writeup\n"
-        "      glibc-all-in-one-gdb-debug  自动为 gdb attach 进程加载调试符号\n"
-        "      NoKrnDocker            kernel 调试 docker\n"
-        "      pastebin-worker        Cloudflare Workers 上的 pastebin + CLI\n"
+        "      PwNo ★13               A pwntools extension with type hints for pwn scripts.\n"
+        "      NoPwnDocker ★11        Docker setups for pwn on Ubuntu 16.04 through 24.04.\n"
+        "      Kernel-Exploit-Dojo    Notes, demos and writeups for kernel CTF challenges.\n"
+        "      glibc-all-in-one-gdb-debug  Loads glibc debug symbols when GDB attaches.\n"
+        "      NoKrnDocker            A Docker environment for kernel debugging.\n"
+        "      pastebin-worker        A pastebin on Cloudflare Workers, with a CLI.\n"
         "\n"
         "  \033[1mSIDE QUESTS\033[0m\n"
-        "      sts2_typing     杀戮尖塔2 联机聊天 mod (C#)\n"
-        "      FRU-Sim         FFXIV 副本模拟器 (GDScript)\n"
-        "      rhinebar        zebar / GlazeWM 任务栏 (ricing)\n"
-        "      ani             一站式弹幕追番平台 (Kotlin)\n"
-        "      beancount-gs    beancount 记账 API + 前端 (Go)\n"
+        "      sts2_typing     Adds text chat to co-op games of Slay the Spire 2.\n"
+        "      FRU-Sim         A raid simulator for Final Fantasy XIV.\n"
+        "      rhinebar        A Zebar taskbar for GlazeWM.\n"
+        "      ani             Anime streaming with synchronized danmaku comments.\n"
+        "      beancount-gs    A REST API and web interface for Beancount.\n"
         "\n"
         "  \033[1mENVIRONMENT\033[0m\n"
         "      LANG        Python, Go, TypeScript, C++, Rust (learning)\n"
@@ -419,44 +420,48 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "zm.md(1)                      2026                         MUELNOVA(1)\n",
     .cv_markdown = "# MuelNova — muir / Miao Zhao\n"
         "\n"
-        "**Security Researcher · Retired Pwner** · Hacking 4 fun!\n"
-        "\n"
-        "> Security Researcher at THU@vul337 & PKU@pkucclab · Pwner@天枢Dubhe (retired) & PKUCC\n"
+        "**Algorithm engineer at miHoYo · post-training** · retired CTF pwner · Hacking 4 fun!\n"
         "\n"
         "- 📧 muel@nova.gal · 🐙 [github.com/MuelNova](https://github.com/MuelNova) · ✍️ [nova.gal/blog](https://nova.gal/blog/) · 🐦 [x.com/NovaNoir_](https://x.com/NovaNoir_)\n"
         "- 🔐 GPG: `6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441`\n"
         "\n"
-        "## Experience / Education\n"
+        "## Experience and education\n"
         "\n"
-        "| 时间 | 经历 |\n"
-        "| --- | --- |\n"
-        "| now | Kimi Security Intern — Moonshot AI（月之暗面） |\n"
-        "| now | Security Researcher — vul337 @ THU · CCLab @ PKU |\n"
-        "| 2025 → | 北京大学计算机学院 硕士 |\n"
-        "| 2021–2025 | 北京邮电大学 网络空间安全 本科 · CTF / PWN（天枢Dubhe） |\n"
+        "| Dates | Role or degree | Organization |\n"
+        "| --- | --- | --- |\n"
+        "| Present | Algorithm engineer, post-training | miHoYo |\n"
+        "| May–Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |\n"
+        "| May–Jul 2025 | Endpoint detection benchmarking | PKU Changsha Institute |\n"
+        "| Feb 2024–present | Research intern | vul337, Tsinghua University |\n"
+        "| Sep 2025–present | M.S. in computer science | Peking University |\n"
+        "| Sep 2021–Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |\n"
+        "\n"
+        "At Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.\n"
+        "\n"
+        "First in the university division at Real World CTF in 2024.\n"
         "\n"
         "## Interests\n"
         "\n"
-        "- **Memory Safety** — 缓解机制与利用原语的攻防军备赛\n"
-        "- **Kernel & Offense** — 从漏洞到 shell：userland / kernel pwn\n"
-        "- **Hacker DX** — 让下一个 exploit 写得更快的工具链\n"
+        "- **Memory safety** — I'm interested in which bugs a mitigation catches and which ones slip through.\n"
+        "- **Kernel debugging** — At Tsinghua, I use Intel PT to compare Windows kernel traces.\n"
+        "- **Reverse engineering** — I worked on AIDA's navigation between VS Code and IDA for comparing binaries.\n"
         "\n"
         "## Projects\n"
         "\n"
-        "- **[PwNo](https://github.com/MuelNova/PwNo)** ★13 — pwntools 扩展，开箱即用，完整类型注解\n"
-        "- **[NoPwnDocker](https://github.com/MuelNova/NoPwnDocker)** ★11 — 一键 pwn 环境（Ubuntu 16.04 → 24.04）\n"
-        "- **[Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo)** — CTF kernel 利用：笔记 / PoC / writeup\n"
-        "- **[glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug)** — 自动为 gdb attach 的进程加载调试符号\n"
-        "- **[NoKrnDocker](https://github.com/MuelNova/NoKrnDocker)** — kernel 调试 docker\n"
-        "- **[pastebin-worker](https://github.com/MuelNova/pastebin-worker)** — Cloudflare Workers 上的 pastebin + CLI\n"
+        "- **[PwNo](https://github.com/MuelNova/PwNo)** ★13 — A pwntools extension with type hints for pwn scripts.\n"
+        "- **[NoPwnDocker](https://github.com/MuelNova/NoPwnDocker)** ★11 — Docker setups for pwn on Ubuntu 16.04 through 24.04.\n"
+        "- **[Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo)** — Notes, demos and writeups for kernel CTF challenges.\n"
+        "- **[glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug)** — Loads glibc debug symbols when GDB attaches.\n"
+        "- **[NoKrnDocker](https://github.com/MuelNova/NoKrnDocker)** — A Docker environment for kernel debugging.\n"
+        "- **[pastebin-worker](https://github.com/MuelNova/pastebin-worker)** — A pastebin on Cloudflare Workers, with a CLI.\n"
         "\n"
         "## Side Quests\n"
         "\n"
-        "- **[sts2_typing](https://github.com/MuelNova/sts2_typing)** — 杀戮尖塔2 联机聊天 mod（C#）\n"
-        "- **[FRU-Sim](https://github.com/MuelNova/FRU-Sim)** — FFXIV 副本模拟器（GDScript）\n"
-        "- **[rhinebar](https://github.com/MuelNova/rhinebar)** — zebar / GlazeWM 任务栏（ricing）\n"
-        "- **[ani](https://github.com/MuelNova/ani)** — 一站式弹幕追番平台（Kotlin）\n"
-        "- **[beancount-gs](https://github.com/MuelNova/beancount-gs)** — beancount 记账 API + 前端（Go）\n"
+        "- **[sts2_typing](https://github.com/MuelNova/sts2_typing)** — Adds text chat to co-op games of Slay the Spire 2.\n"
+        "- **[FRU-Sim](https://github.com/MuelNova/FRU-Sim)** — A raid simulator for Final Fantasy XIV.\n"
+        "- **[rhinebar](https://github.com/MuelNova/rhinebar)** — A Zebar taskbar for GlazeWM.\n"
+        "- **[ani](https://github.com/MuelNova/ani)** — Anime streaming with synchronized danmaku comments.\n"
+        "- **[beancount-gs](https://github.com/MuelNova/beancount-gs)** — A REST API and web interface for Beancount.\n"
         "\n"
         "## Skills\n"
         "\n"
@@ -470,7 +475,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
     .projects = {
         {
             .name = "PwNo",
-            .desc = "Pwntools extension with no extra effort — type-annotated pwn scripting.",
+            .desc = "A pwntools extension with type hints for pwn scripts.",
             .url = "https://github.com/MuelNova/PwNo",
             .lang = "Python",
             .tag = "pwn · dx",
@@ -478,7 +483,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "NoPwnDocker",
-            .desc = "Pwn environments from Ubuntu 16.04 to 24.04. Stop wasting time on setup.",
+            .desc = "Docker setups for pwn on Ubuntu 16.04 through 24.04.",
             .url = "https://github.com/MuelNova/NoPwnDocker",
             .lang = "Dockerfile",
             .tag = "pwn · env",
@@ -486,7 +491,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "Kernel-Exploit-Dojo",
-            .desc = "CTF kernel exploitation: notes, PoCs, exploits, writeups.",
+            .desc = "Notes, demos and writeups for kernel CTF challenges.",
             .url = "https://github.com/MuelNova/Kernel-Exploit-Dojo",
             .lang = "C",
             .tag = "kernel · ctf",
@@ -494,7 +499,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "glibc-all-in-one-gdb-debug",
-            .desc = "Auto-load debug symbols for attached GDB processes.",
+            .desc = "Loads glibc debug symbols when GDB attaches.",
             .url = "https://github.com/MuelNova/glibc-all-in-one-gdb-debug",
             .lang = "Python",
             .tag = "gdb · elf",
@@ -502,7 +507,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "NoKrnDocker",
-            .desc = "Docker for kernel debugging.",
+            .desc = "A Docker environment for kernel debugging.",
             .url = "https://github.com/MuelNova/NoKrnDocker",
             .lang = "Shell",
             .tag = "kernel · debug",
@@ -510,7 +515,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "pastebin-worker",
-            .desc = "Pastebin on Cloudflare Workers, with a friendly CLI.",
+            .desc = "A pastebin on Cloudflare Workers, with a CLI.",
             .url = "https://github.com/MuelNova/pastebin-worker",
             .lang = "TypeScript",
             .tag = "edge · cli",
@@ -518,7 +523,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "sts2_typing",
-            .desc = "Real-time co-op chat mod for Slay the Spire 2.",
+            .desc = "Adds text chat to co-op games of Slay the Spire 2.",
             .url = "https://github.com/MuelNova/sts2_typing",
             .lang = "C#",
             .tag = "game mod",
@@ -526,7 +531,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "FRU-Sim",
-            .desc = "Yet another FFXIV raid sim.",
+            .desc = "A raid simulator for Final Fantasy XIV.",
             .url = "https://github.com/MuelNova/FRU-Sim",
             .lang = "GDScript",
             .tag = "ffxiv",
@@ -534,7 +539,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "rhinebar",
-            .desc = "A taskbar for zebar / GlazeWM.",
+            .desc = "A Zebar taskbar for GlazeWM.",
             .url = "https://github.com/MuelNova/rhinebar",
             .lang = "TypeScript",
             .tag = "ricing",
@@ -542,7 +547,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "Nova-Obsidian-Starter-Template",
-            .desc = "My Obsidian bullet-journal template.",
+            .desc = "My bullet journal template for Obsidian.",
             .url = "https://github.com/MuelNova/Nova-Obsidian-Starter-Template",
             .lang = "JavaScript",
             .tag = "notes",
@@ -550,7 +555,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "beancount-gs",
-            .desc = "RESTful API + frontend for beancount bookkeeping.",
+            .desc = "A REST API and web interface for Beancount.",
             .url = "https://github.com/MuelNova/beancount-gs",
             .lang = "Go",
             .tag = "finance",
@@ -558,7 +563,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "ani",
-            .desc = "One-stop bangumi streaming: BT, aggregation, danmaku sync.",
+            .desc = "Streams anime from multiple sources, including BitTorrent, with synchronized danmaku comments.",
             .url = "https://github.com/MuelNova/ani",
             .lang = "Kotlin",
             .tag = "anime",
@@ -574,23 +579,22 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
             .kicker = "IDENTITY",
             .label = "Who I am",
             .title = "Miao Zhao · muir",
-            .body = "vul337 @ THU \n"
-        "pkucclab @ PKU \n"
-        "Security Intern @ Moonshot AI\n",
+            .body = "Algorithm engineer at miHoYo · post-training\n"
+        "vul337 (THU) · CCLab (PKU)",
             .foot = "location: Isekai",
         },
         {
             .kicker = "RESEARCH",
             .label = "Research",
-            .title = "Memory Safety & Kernel",
-            .body = "Still figuring it out; no papers yet.",
+            .title = "Memory safety and kernel debugging",
+            .body = "At Tsinghua, I use Intel PT to compare Windows kernel traces.",
             .foot = "",
         },
         {
             .kicker = "CTF",
             .label = "CTF experience",
-            .title = "天枢Dubhe — PWNer (retired)",
-            .body = "Spent my undergraduate years at BUPT playing PWN.",
+            .title = "Former pwner for 天枢Dubhe",
+            .body = "I spent my undergrad years at BUPT solving pwn challenges.",
             .foot = "",
         },
         {
@@ -632,14 +636,14 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
     },
     .about = {
-        "I'm Nova (Miao Zhao), a graduate student at Peking University's School of Computer Science, and a security researcher working across vul337 @ THU and CCLab @ PKU. My day job is memory-safety research: where mitigations hold, where they don't, and what the exploit chain in between looks like.",
-        "I came up through CTF — four years at BUPT as a PWNer of 天枢Dubhe, now retired from competition but not from the craft. Most of what I ship is tooling: pwntools extensions, debug-symbol loaders, kernel-exploit dojos. If it makes the next exploit faster to write, I'm interested.",
-        "Outside the debugger: desktop ricing (GlazeWM/zebar), an Obsidian bullet-journal template, an FFXIV raid sim, a co-op chat mod for Slay the Spire 2, and a beancount bookkeeping service. I watch a probably-unhealthy amount of anime.",
+        "I'm Nova (Miao Zhao). I work on post-training at miHoYo while doing a master's in computer science at Peking University. At Tsinghua, I use Intel PT to compare Windows kernel traces.",
+        "I spent four years solving pwn challenges with 天枢Dubhe, my CTF team at BUPT. Later, as a reinforcement learning intern on the Kimi team at Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.",
+        "I wrote a chat mod for co-op runs of Slay the Spire 2 and a raid simulator for FFXIV. I've also made a GlazeWM taskbar and an Obsidian template for bullet journaling. I still watch too much anime for a supposedly retired fan.",
     },
     .facts = {
         {
             .k = "work",
-            .v = "Moonshot AI (Intern)",
+            .v = "Algorithm engineer at miHoYo · post-training",
         },
         {
             .k = "research",
@@ -647,56 +651,56 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .k = "education",
-            .v = "PKU CS (M.S.) · BUPT Cybersecurity (B.S.)",
+            .v = "PKU CS (M.S. in progress) · BUPT Cybersecurity (B.S.)",
         },
         {
             .k = "ctf",
-            .v = "天枢Dubhe — PWNer (retired)",
+            .v = "Former pwner for 天枢Dubhe",
         },
     },
     .milestones = {
         {
-            .year = "now",
-            .title = "Security Intern",
-            .desc = "Moonshot AI",
+            .year = "Present",
+            .title = "Algorithm engineer, post-training",
+            .desc = "miHoYo",
             .color = "yellow",
         },
         {
-            .year = "now",
-            .title = "Security research",
-            .desc = "vul337 @ THU · pkucclab @ PKU",
+            .year = "May–Oct 2026",
+            .title = "Reinforcement learning intern",
+            .desc = "Kimi, Moonshot AI",
             .color = "pink",
         },
         {
-            .year = "2025",
-            .title = "PKU CS, M.S.",
-            .desc = "Graduate school, School of Computer Science",
+            .year = "Sep 2025–present",
+            .title = "M.S. in computer science",
+            .desc = "Peking University",
             .color = "cyan",
         },
         {
-            .year = "2021–25",
-            .title = "BUPT · CTF PWNer",
-            .desc = "Cybersecurity B.S. · 天枢Dubhe — 强网拟态, 西湖论剑, HGAME…",
+            .year = "Sep 2021–Jun 2025",
+            .title = "B.S. in cybersecurity",
+            .desc = "Beijing University of Posts and Telecommunications",
             .color = "violet",
         },
     },
     .interests = {
         {
             .icon = "✦",
-            .title = "Memory Safety",
-            .desc = "Mitigations, exploit primitives, and the arms race between them.",
+            .title = "Memory safety",
+            .desc = "I'm interested in which bugs a mitigation catches and which ones slip through.",
             .accent = "pink",
         },
         {
             .icon = "⚡",
-            .title = "Kernel & Offense",
-            .desc = "From bug to shell: kernel pwn, userland pwn, everything pwntools.",
+            .title = "Kernel debugging",
+            .desc = "At Tsinghua, I use Intel PT to compare Windows kernel traces.",
             .accent = "cyan",
         },
         {
             .icon = "❀",
-            .title = "Hacker DX",
-            .desc = "Tooling and workflows that make the next exploit faster to write.",
+            .title = "Reverse engineering",
+            .desc = "I worked on AIDA's navigation between VS Code and IDA for comparing binaries.",
             .accent = "violet",
         },
     },
