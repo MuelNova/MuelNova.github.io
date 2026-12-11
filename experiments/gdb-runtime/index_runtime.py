@@ -7,6 +7,7 @@ ordinary writable /tmp and its own init and shell are unchanged.
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -24,19 +25,29 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def write_atomic(path, body):
+    temporary = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temporary as f:
+            f.write(body)
+            os.fchmod(f.fileno(), 0o644)
+        os.replace(temporary.name, path)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
+
+
+def ensure_blob(path, body, verify_only=False):
+    if path.is_file() and path.stat().st_size == len(body) and path.read_bytes() == body:
+        return
+    if verify_only:
+        raise ValueError(f"Missing or corrupt runtime blob: {path.name}")
+    write_atomic(path, body)
+
+
 def store_blob(output, raw, level):
     body = gzip.compress(raw, compresslevel=level, mtime=0)
     sha = hashlib.sha256(body).hexdigest()
-    path = output / (sha + ".gz.bin")
-    if not path.is_file() or path.stat().st_size != len(body) or path.read_bytes() != body:
-        temporary = tempfile.NamedTemporaryFile(dir=output, delete=False)
-        try:
-            with temporary as f:
-                f.write(body)
-                os.fchmod(f.fileno(), 0o644)
-            os.replace(temporary.name, path)
-        finally:
-            Path(temporary.name).unlink(missing_ok=True)
+    ensure_blob(output / (sha + ".gz.bin"), body)
     return dict(sha256=sha, size=len(body), rawSize=len(raw))
 
 
@@ -52,6 +63,51 @@ def read_index_blob(directory, ref, limit):
     if hashlib.sha256(packed).hexdigest() != digest:
         raise ValueError(f'Incorrect digest for {path.name}')
     return packed
+
+
+def read_index(directory, ref):
+    packed = read_index_blob(directory, ref, 48 * 1024**2)
+    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
+        raw = stream.read(ref['rawSize'] + 1)
+    if len(raw) != ref['rawSize']:
+        raise ValueError("Incorrect Pwndbg index length")
+    return json.loads(raw)
+
+
+PACK_BYTES = 8 * 1024**2
+
+
+def full_catalog(directory, ref, *, index=None, verify_only=False):
+    """Concatenate the canonical gzip members without recompressing or repeating them."""
+    if index is None:
+        index = read_index(directory, ref)
+    seen = {}
+    packs = []
+    members = []
+    payload = bytearray()
+
+    def flush():
+        sha = hashlib.sha256(payload).hexdigest()
+        ensure_blob(directory / (sha + ".pack.bin"), payload, verify_only)
+        packs.append(dict(sha256=sha, size=len(payload), chunks=members.copy()))
+        members.clear()
+        payload.clear()
+
+    for i, chunk in enumerate(index['chunks']):
+        sha = chunk['sha256']
+        if sha in seen:
+            if seen[sha] != chunk:
+                raise ValueError("Conflicting descriptors for the same runtime blob")
+            continue
+        seen[sha] = chunk
+        data = read_index_blob(directory, chunk, 4 * 1024**2)
+        if members and len(payload) + len(data) > PACK_BYTES:
+            flush()
+        members.append(i)
+        payload.extend(data)
+    if members:
+        flush()
+    return dict(version=1, indexSha256=ref['sha256'], packs=packs)
 
 
 def build_index(archive, output, chunk_size=CHUNK_BYTES):
@@ -124,14 +180,12 @@ def reuse_overlay(folder):
             digest.update(piece)
     if manifest["size"] != archive.stat().st_size or manifest["sha256"] != digest.hexdigest():
         raise ValueError("Local archive does not match the verified runtime manifest")
-    manifest["indexed"] = build_index(archive, folder / "indexed")
-    if manifest.get("startup", {}).get("indexSha256") != manifest["indexed"]["index"]["sha256"]:
-        manifest.pop("startup", None)
+    directory = folder / "indexed"
+    manifest["indexed"] = build_index(archive, directory)
+    manifest["full"] = full_catalog(directory, manifest["indexed"]["index"])
+    manifest.pop("startup", None)
     # Publish the manifest only after every immutable blob exists.
-    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
-        f.write(json.dumps(manifest, indent=2).encode())
-        os.fchmod(f.fileno(), 0o644)
-    os.replace(f.name, manifest_file)
+    write_atomic(manifest_file, encode(manifest) + b"\n")
     print("Indexed Pwndbg runtime ready.", flush=True)
 
 

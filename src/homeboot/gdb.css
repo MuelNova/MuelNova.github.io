@@ -65,12 +65,13 @@
 .gd-window-actions button[aria-label] { font-size:1.32em; line-height:1.3; min-width:1.8rem; }
 .gd-error { margin:0; padding:.6rem .9rem; border-top:1px solid var(--gd-rule); color:#ffc9b0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .gd-startup {padding:.85rem .95rem .7rem; background:#13111b;}
-.gd-boot-head {display:flex; align-items:baseline; justify-content:space-between; gap:.75rem;}
+.gd-boot-head {display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.2rem .75rem;}
 .gd-boot-head strong {color:var(--gd-cursor); font-weight:600;}
 .gd-boot-time,.gd-boot-transfer span {font-variant-numeric:tabular-nums; color:var(--gd-sub); white-space:nowrap;}
 .gd-boot-detail {margin-top:.2rem; overflow-wrap:anywhere; color:var(--gd-sub);}
-.gd-boot-transfer {margin-top:.45rem; display:flex; align-items:center; gap:.65rem;}
-.gd-boot-transfer progress {accent-color:var(--gd-cursor); width:min(55%,20rem); height:.45rem; border:0; border-radius:1rem; overflow:hidden; background:#322d40;}
+.gd-boot-transfer {margin-top:.45rem; display:grid; gap:.35rem;}
+.gd-boot-transfer span {white-space:normal;}
+.gd-boot-transfer progress {accent-color:var(--gd-cursor); width:100%; height:.45rem; border:0; border-radius:1rem; overflow:hidden; background:#322d40;}
 .gd-boot-transfer progress::-webkit-progress-bar {background:#322d40;}
 .gd-boot-transfer progress::-webkit-progress-value {background:var(--gd-cursor);}
 .gd-boot-transfer progress::-moz-progress-bar {background:var(--gd-cursor);}

@@ -263,7 +263,7 @@ function formatBytes(n: number) {
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KiB'
   return (n / (1024 * 1024)).toFixed(1) + ' MiB'
 }
-function Elapsed({ startedAt, running }: { startedAt: number; running: boolean }) {
+function Elapsed({ startedAt, running, fileFinish }: { startedAt: number; running: boolean; fileFinish?: number }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!running) return
@@ -279,7 +279,10 @@ function Elapsed({ startedAt, running }: { startedAt: number; running: boolean }
     return () => {window.clearInterval(timer); document.removeEventListener('visibilitychange', visibility)}
   }, [startedAt, running])
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
-  return <span className="gd-boot-time" aria-live="off">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} elapsed</span>
+  const left = running && fileFinish ? Math.ceil((fileFinish - now) / 1000) : 0
+  const remaining = left >= 60 ? Math.ceil(left / 60) + ' min' : left + ' s'
+  return <span className="gd-boot-time" aria-live="off">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} elapsed
+    {left > 0 && ' · ~' + remaining + ' left for files'}</span>
 }
 const BootLog = memo(function BootLog({ lines, preview, failed=false }: { lines:string[];preview:boolean;failed?:boolean }) {
   const text = useMemo(() => lines.join('\n'), [lines])
@@ -295,12 +298,14 @@ function StartupPanel({ startup, loading }: { startup: GdbStartup; loading: bool
   const { stage, detail, loadedBytes, totalBytes, persistentBytesRead, startedAt } = startup
   const transfer = loadedBytes !== undefined
   const known = totalBytes !== undefined && totalBytes > 0
+  const heading = stage==='download' && known && detail ? detail : stageNames[stage]
   return <section className="gd-startup" aria-label="Startup progress">
-    <div className="gd-boot-head"><strong role="status">{stageNames[stage]}</strong><Elapsed startedAt={startedAt} running={loading}/></div>
-    {detail && <div className="gd-boot-detail">{detail}</div>}
+    <div className="gd-boot-head"><strong role="status">{heading}</strong><Elapsed startedAt={startedAt} running={loading} fileFinish={startup.estimatedFileFinish}/></div>
+    {detail && detail!==heading && <div className="gd-boot-detail">{detail}</div>}
     {transfer && <div className="gd-boot-transfer">
-      {known && <progress aria-label={stageNames[stage]} value={Math.min(loadedBytes, totalBytes)} max={totalBytes}/>}
-      <span>{formatBytes(loadedBytes)}{known && ' / ' + formatBytes(totalBytes)}
+      {known && <progress aria-label={heading} value={Math.min(loadedBytes, totalBytes)} max={totalBytes}/>}
+      <span>{known && stage==='download' && <strong>{Math.min(100,Math.floor(100 * loadedBytes / totalBytes))}% · </strong>}
+        {formatBytes(loadedBytes)}{known && ' / ' + formatBytes(totalBytes)}
         {(stage==='debugger'||stage==='pwndbg') && ' read'}
         {!!persistentBytesRead && ' · ' + formatBytes(persistentBytesRead) + ' from browser cache'}</span>
     </div>}

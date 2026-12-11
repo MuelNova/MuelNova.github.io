@@ -2,15 +2,18 @@
 // File metadata is small and shared eagerly. File bodies are fetched, checked
 // and inflated on guest reads. Startup hints can fetch compressed bytes early.
 import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
+import {loadFullRuntime,readVerifiedBlob,type FullDownload} from './fullRuntime.ts'
+export type {FullRuntimeCatalog} from './fullRuntime.ts'
 
 export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
 export type IndexedReference = {version:1; index:RuntimeBlob}
 export type StartupReference = {version:1;indexSha256:string;pageSize:number;packs:(RuntimeBlob & {pages:number[]})[]}
+export type CachedBlob = RuntimeBlob & {kind?:'pack'}
 export interface RuntimeBlobCache {
-  read(ref:RuntimeBlob):Promise<Uint8Array<ArrayBuffer>|undefined>
-  write(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>):Promise<void>
+  read(ref:CachedBlob):Promise<Uint8Array<ArrayBuffer>|undefined>
+  write(ref:CachedBlob,bytes:Uint8Array<ArrayBuffer>):Promise<void>
 }
-type RuntimeOptions = {blobCache?:RuntimeBlobCache;cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
+type RuntimeOptions = {fullDownload?:FullDownload;blobCache?:RuntimeBlobCache;cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
 export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>
 type Item = ['d',number] | ['f',number,number,number] | ['l',number,string] | ['h',string]
 type Index = {version:1;chunkSize:number;total:number;interp:string;chunks:RuntimeBlob[];entries:Record<string,Item>}
@@ -23,11 +26,6 @@ function validBlob(b:RuntimeBlob,max:number){return b&&/^[0-9a-f]{64}$/.test(b.s
 const fsError=(code:string)=>Object.assign(new Error(code),{code})
 const bad=()=>new Error('Invalid indexed Pwndbg runtime.')
 
-async function checkBlob(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>){
-  if(bytes.byteLength!==ref.size)throw Error('Pwndbg blob size mismatch.')
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
-  if(hash!==ref.sha256)throw Error('Pwndbg blob integrity check failed.')
-}
 async function inflate(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>,signal:AbortSignal){
   signal.throwIfAborted()
   const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
@@ -72,26 +70,8 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
   if(ref?.version!==1||!validBlob(ref.index,MAX_INDEX))throw bad()
   const stats={bytesLoaded:ref.index.size,chunksLoaded:0,persistentBytesRead:0,cacheHits:0,cachedBytes:0,compressedCacheHits:0,compressedCachedBytes:0,inflations:0}
   async function verified(blob:RuntimeBlob,abort:AbortSignal){
-    abort.throwIfAborted()
-    const store=options.blobCache
-    if(store){
-      try{
-        const cached=await store.read(blob)
-        if(cached){
-          await checkBlob(blob,cached)
-          abort.throwIfAborted()
-          stats.persistentBytesRead+=cached.length
-          return cached
-        }
-      }catch{ /* A damaged or unavailable disk copy can be replaced from the asset. */ }
-      abort.throwIfAborted()
-    }
-    const bytes=await get(blob,abort)
-    await checkBlob(blob,bytes)
-    abort.throwIfAborted()
-    // Finish the write before reporting this block as loaded, including the last one before a reload.
-    if(store)await store.write(blob,bytes).catch(()=>{})
-    abort.throwIfAborted()
+    const {bytes,persistent}=await readVerifiedBlob(blob,get,abort,options.blobCache)
+    if(persistent)stats.persistentBytesRead+=bytes.length
     return bytes
   }
   const index:Index=JSON.parse(new TextDecoder().decode(await inflate(ref.index,await verified(ref.index,signal),signal)))
@@ -132,7 +112,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     if(!parent)throw bad()
     parent.push({name:path.slice(slash+1),type:typeOf(item),ino})
   }
-  const startup=startupPlan(options.startup,ref.index.sha256,index.total)
+  const startup=options.fullDownload?undefined:startupPlan(options.startup,ref.index.sha256,index.total)
   const unavailablePacks=new Set<string>()
   const cache=new Map<string,Uint8Array<ArrayBuffer>>(),packed=new Map<string,Uint8Array<ArrayBuffer>>(),pending=new Map<string,Promise<Uint8Array<ArrayBuffer>>>()
   function touch(map:Map<string,Uint8Array<ArrayBuffer>>,key:string){
@@ -163,6 +143,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     lifetime.signal.throwIfAborted()
     const key=blob.sha256,hit=touch(packed,key)
     if(hit){if(!speculative)stats.compressedCacheHits++;return Promise.resolve(hit)}
+    if(options.fullDownload)throw Error('Missing prepared Pwndbg chunk.')
     const downloading=downloads.get(key)
     if(downloading){
       // A transient prefetch failure still gives the guest its normal read attempt.
@@ -211,7 +192,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
   }
 
   function prefetchChunks(indices:readonly number[]){
-    if(startup)return Promise.resolve()
+    if(startup||options.fullDownload)return Promise.resolve()
     return prefetch(indices.filter(i=>whole(i,index.chunks.length-1)).map(i=>index.chunks[i]))
   }
   function prefetchStartupPages(){
@@ -284,5 +265,14 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     },
     close,
   }
-  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks,prefetchStartupPages,hasStartupPages:!!startup}
+  if(options.fullDownload){
+    try{
+      const {totalBytes,persistentBytesRead}=await loadFullRuntime(options.fullDownload,ref.index,index.chunks,get,
+        options.blobCache,lifetime.signal,packed,stats.persistentBytesRead)
+      lifetime.signal.throwIfAborted()
+      stats.bytesLoaded=totalBytes;stats.persistentBytesRead=persistentBytesRead
+      stats.chunksLoaded=packed.size;stats.compressedCachedBytes=totalBytes-ref.index.size
+    }catch(error){close();throw error}
+  }
+  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks,prefetchStartupPages,hasStartupPages:!!startup,hasCompleteRuntime:!!options.fullDownload}
 }

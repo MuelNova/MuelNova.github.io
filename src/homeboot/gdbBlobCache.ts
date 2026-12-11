@@ -1,8 +1,8 @@
 // Each generation holds only immutable compressed files used by that debugger build.
-import type {RuntimeBlob, RuntimeBlobCache} from './indexedRuntime.ts'
+import type {CachedBlob, RuntimeBlobCache} from './indexedRuntime.ts'
 
 const prefix = 'zm-pwndbg-blobs-v1-'
-const url = (ref: RuntimeBlob) => '/lab/gdb-runtime/indexed/' + ref.sha256 + '.gz.bin'
+const url = (ref: CachedBlob) => '/lab/gdb-runtime/indexed/' + ref.sha256 + (ref.kind === 'pack' ? '.pack.bin' : '.gz.bin')
 
 export function browserBlobCache(generation: string): RuntimeBlobCache | undefined {
   if (!/^[a-f0-9]{64}$/.test(generation)) return

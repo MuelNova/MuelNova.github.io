@@ -92,17 +92,18 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     }
     assert.ok(manifest.indexed, 'Missing indexed runtime. Run python3 experiments/gdb-runtime/index_runtime.py or npm run setup:pwndbg.')
     const {openIndexedRuntime} = await import('../src/homeboot/indexedRuntime.ts')
-    runtime = await openIndexedRuntime(manifest.indexed, async (ref, abort) => {
-      const data = await readFile(new URL('../public/lab/gdb-runtime/indexed/' + ref.sha256 + '.gz.bin', import.meta.url), {signal: abort})
+    async function readBlob(ref, abort, extension) {
+      assert.equal(runtime, undefined, 'The complete debugger must not read package files after preparation')
+      const data = await readFile(new URL('../public/lab/gdb-runtime/indexed/' + ref.sha256 + extension, import.meta.url), {signal: abort})
       uniqueBlobs.add(ref.sha256)
       counts.blobReads++
       counts.compressedReadBytes += data.byteLength
       return data
-    }, signal, {startup: manifest.startup})
-    if (manifest.startup) {
-      assert.ok(runtime.hasStartupPages, 'Prepared startup pages must match the published index')
-      void runtime.prefetchStartupPages()
     }
+    runtime = await openIndexedRuntime(manifest.indexed, (ref, abort) => readBlob(ref, abort, '.gz.bin'), signal, {
+      fullDownload: {catalog: manifest.full, getPack: (ref, abort) => readBlob(ref, abort, '.pack.bin')},
+    })
+    assert.ok(runtime.hasCompleteRuntime)
     const fs = runtime.runtimeFs
     const observed = {...fs, open(path, flags) {
       const handle = fs.open(path, flags)
@@ -322,6 +323,7 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await atPrompt()
     metrics.firstPwndbgCommand = {command:'context regs', requestToOutputMs:Math.round(performance.now()-requestTime),
       additionalCompressedReadBytes:counts.compressedReadBytes-beforeContext.compressedReadBytes, additionalBlobReads:counts.blobReads-beforeContext.blobReads}
+    assert.equal(metrics.firstPwndbgCommand.additionalBlobReads, 0, 'Register inspection must work from resident data')
     assert.equal(state.pluginStatus, 'ready')
     assert.doesNotMatch(recent(start), /undefined command|traceback|not initialized/i)
     assert.match(state.prompt ?? '', /pwndbg/i)

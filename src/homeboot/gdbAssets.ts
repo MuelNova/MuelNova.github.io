@@ -1,28 +1,64 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
-import type {openIndexedRuntime,IndexedReference,StartupReference} from './indexedRuntime.ts'
+import type {openIndexedRuntime,IndexedReference,FullRuntimeCatalog} from './indexedRuntime.ts'
 import {browserBlobCache} from './gdbBlobCache.ts'
-import {gdbStartupProfile} from './gdbStartupProfile.ts'
-import {dataSaverEnabled} from './debuggerPrewarm.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
 export type GdbAssets = CommonAssets & ({overlay:Uint8Array; variant?:'overlay'|'portable'} | Awaited<ReturnType<typeof openIndexedRuntime>>)
 type Part = {file:string;size:number;sha256:string}
-type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;startup?:StartupReference}
-declare const __ZM_STARTUP_PACKS_SHA256__:string
+type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;full?:FullRuntimeCatalog}
 async function digest(bytes:Uint8Array<ArrayBuffer>){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
-}
-async function trustedStartup(plan:StartupReference|undefined){
-  if(!plan||typeof __ZM_STARTUP_PACKS_SHA256__==='undefined'||!__ZM_STARTUP_PACKS_SHA256__)return
-  // The bundled fingerprint binds page offsets and pack hashes to this build's verified files.
-  const actual=await digest(new TextEncoder().encode(JSON.stringify(plan)))
-  return actual===__ZM_STARTUP_PACKS_SHA256__?plan:undefined
 }
 type Report=(e:StartupUpdate)=>void
 async function getLab(path:string,abort:AbortSignal,immutable=false){
   const r=await fetch('/lab/'+path,{signal:abort,cache:immutable?'force-cache':'default'})
   if(!r.ok || r.headers.get('content-type')?.includes('text/html'))throw Error(path.includes('gdb-runtime')?'Pwndbg is missing from this build.':'Could not load '+path+'.')
   return r
+}
+// Limit a stalled request while allowing a slow connection to keep making progress.
+async function readRuntimeFile(path:string, signal:AbortSignal, size?:number, onBytes?:(received:number)=>void){
+  const timeout=new AbortController()
+  const active=AbortSignal.any([signal,timeout.signal])
+  let timer:ReturnType<typeof setTimeout>|undefined
+  function keepAlive(){
+    clearTimeout(timer)
+    timer=setTimeout(()=>timeout.abort(Error('Pwndbg download stalled. Please retry.')),60_000)
+  }
+  keepAlive()
+  try{
+    const response=await getLab('gdb-runtime/'+path,active,path.startsWith('indexed/'))
+    if(!response.body)throw Error('Empty Pwndbg file: '+path)
+    const reader=response.body.getReader()
+    const buffer=size===undefined?undefined:new Uint8Array(size)
+    const chunks:Uint8Array[]=[]
+    let received=0
+    try{
+      for(;;){
+        const {done,value}=await reader.read()
+        if(done)break
+        if(!value.length)continue
+        keepAlive()
+        if(buffer){
+          if(received+value.length>buffer.length)throw Error('Pwndbg blob size mismatch.')
+          buffer.set(value,received)
+        }else chunks.push(value)
+        received+=value.length
+        onBytes?.(received)
+      }
+    }catch(error){
+      await reader.cancel(error).catch(()=>{})
+      throw error
+    }finally{reader.releaseLock()}
+    active.throwIfAborted()
+    if(buffer){
+      if(received!==buffer.length)throw Error('Pwndbg blob size mismatch.')
+      return buffer
+    }
+    const data=new Uint8Array(received)
+    let offset=0
+    for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}
+    return data
+  }finally{clearTimeout(timer)}
 }
 export async function loadDaemonAssets(signal:AbortSignal,report?:Report):Promise<CommonAssets>{
   report?.({stage:'check'})
@@ -37,31 +73,26 @@ export async function loadDaemonAssets(signal:AbortSignal,report?:Report):Promis
 }
 export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:CommonAssets):Promise<GdbAssets>{
   signal.throwIfAborted()
-  const get=(path:string,abort=signal,immutable=false)=>getLab(path,abort,immutable)
   async function bundle(){
     // The resident page needs only its ELF and source. Fetch the filesystem
     // reader alongside the manifest when a debugger is requested.
     report?.({stage:'assets',detail:'Loading the Pwndbg manifest'})
     const [m, {openIndexedRuntime}]=await Promise.all([
-      get('gdb-runtime/manifest.json').then(response=>response.json() as Promise<Manifest>),
+      readRuntimeFile('manifest.json',signal).then(bytes=>JSON.parse(new TextDecoder().decode(bytes)) as Manifest),
       import('./indexedRuntime.ts'),
     ])
     if(m.version===1&&m.indexed){
-      // Immutable filenames enable HTTP cache reuse across fresh guests.
-      // Use this indexed manifest as published: never hide a corrupted chunk.
       report?.({stage:'download',detail:'Reading runtime index'})
-      const startup=await trustedStartup(m.startup)
-      const generation=startup?__ZM_STARTUP_PACKS_SHA256__:m.indexed.index?.sha256
-      const indexed=await openIndexedRuntime(m.indexed,async(blob,abort)=>{
-        const raw=await (await get('gdb-runtime/indexed/'+blob.sha256+'.gz.bin',abort,true)).arrayBuffer()
-        return new Uint8Array(raw)
-      },signal,{startup,blobCache:browserBlobCache(generation)})
-      report?.({stage:'verify',detail:'Runtime index verified',loadedBytes:m.indexed.index.size,totalBytes:m.indexed.index.size})
-      if (!dataSaverEnabled(globalThis.navigator)) {
-        if(indexed.hasStartupPages)void indexed.prefetchStartupPages()
-        else if(indexed.indexSha256===gdbStartupProfile.indexSha256)void indexed.prefetchChunks(gdbStartupProfile.chunks)
-      }
-      return indexed
+      return openIndexedRuntime(m.indexed,
+        (blob,abort)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size),
+        signal,{
+          blobCache:browserBlobCache(m.indexed.index?.sha256),
+          fullDownload:{
+            catalog:m.full,
+            getPack:(pack,abort,onBytes)=>readRuntimeFile('indexed/'+pack.sha256+'.pack.bin',abort,pack.size,onBytes),
+            onProgress:progress=>report?.({stage:'download',detail:'Preparing the complete Pwndbg runtime',...progress}),
+          },
+        })
     }
     if(m.version!==1||!Number.isSafeInteger(m.size)||m.size<=0||m.size>512*1024**2||!Array.isArray(m.parts)||!m.parts.length||
       m.parts.length>128||!m.parts.every((p,i)=>p.file==='part-'+String(i).padStart(3,'0')+'.bin' && Number.isSafeInteger(p.size) && p.size>0 && p.size<=24*1024**2 && /^[a-f0-9]{64}$/.test(p.sha256))||
@@ -70,13 +101,16 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
     let offset=0
     report?.({stage:'download',loadedBytes:0,totalBytes:m.size})
     for(const part of m.parts){
-      const bytes=new Uint8Array(await (await get('gdb-runtime/'+part.file)).arrayBuffer())
+      const bytes=await readRuntimeFile(part.file,signal,part.size,received=>{
+        if(received<part.size)report?.({stage:'download',loadedBytes:offset+received,totalBytes:m.size})
+      })
       if(bytes.length!==part.size||await digest(bytes)!==part.sha256)throw Error('Pwndbg package integrity check failed.')
       result.set(bytes,offset);offset+=bytes.length
-      report?.({stage:'download',loadedBytes:offset,totalBytes:m.size})
+      if(offset<m.size)report?.({stage:'download',loadedBytes:offset,totalBytes:m.size})
     }
-    report?.({stage:'verify',loadedBytes:offset,totalBytes:m.size})
+    report?.({stage:'verify',detail:'Verifying the Pwndbg archive'})
     if(result[0]!==31||result[1]!==139||await digest(result)!==m.sha256)throw Error('Invalid Pwndbg archive.')
+    report?.({stage:'verify',loadedBytes:offset,totalBytes:m.size})
     return {overlay:result,variant:'overlay' as const}
   }
   // A running page already has the SDK, ELF and matching source. Attaching

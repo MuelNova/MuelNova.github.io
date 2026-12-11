@@ -66,6 +66,7 @@ export async function startSiteDaemon(external:AbortSignal,onFrame:(hex:string)=
     pid=child.pid
     await until(Promise.race([first,child.ended.then(()=>{throw Error('zm.md exited before publishing a page.')})]))
     let assetTask:Promise<GdbAssets>|undefined, mountTask:Promise<void>|undefined
+    let assetProgress:{report?:Report;latest?:StartupUpdate}|undefined
     return {vm,signal,presentation,get pid(){return pid}, get frameHex(){return frameHex},get paint(){return paint},close,
       setPid(next){
         if(!Number.isSafeInteger(next)||next<1)throw Error('Invalid page PID.')
@@ -81,7 +82,25 @@ export async function startSiteDaemon(external:AbortSignal,onFrame:(hex:string)=
       subscribe(fn){subscribers.add(fn);return ()=>{subscribers.delete(fn)}},
       getAssets(loader,report){
         signal.throwIfAborted()
-        if(!assetTask)assetTask=loader(signal,report,resident).catch(e=>{assetTask=undefined;throw e})
+        if(!assetTask){
+          const pending:{report?:Report;latest?:StartupUpdate}={report}
+          assetProgress=pending
+          assetTask=loader(signal,event=>{
+            pending.latest=event
+            pending.report?.(event)
+          },resident).catch(error=>{
+            assetTask=undefined
+            throw error
+          }).finally(()=>{
+            pending.report=undefined
+            if(assetProgress===pending)assetProgress=undefined
+          })
+        }else if(assetProgress&&report){
+          // The page owns the transfer across panels. A reopened session sees
+          // completed bytes immediately and takes over the remaining updates.
+          assetProgress.report=report
+          if(assetProgress.latest)report(assetProgress.latest)
+        }
         return assetTask
       },
       attachRuntime(assets){

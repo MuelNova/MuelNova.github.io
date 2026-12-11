@@ -6,7 +6,8 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from index_runtime import build_index, store_blob
+from unittest.mock import patch
+from index_runtime import build_index, encode, full_catalog, store_blob
 
 
 class RuntimeIndex(unittest.TestCase):
@@ -20,6 +21,26 @@ class RuntimeIndex(unittest.TestCase):
             blob.write_bytes(bytes(len(original)))
             self.assertEqual(store_blob(directory, raw, 4), ref)
             self.assertEqual(blob.read_bytes(), original)
+
+    def test_full_packs_preserve_each_distinct_compressed_blob_and_its_first_position(self):
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            blobs = [store_blob(directory, bytes([i]) * 128, 4) for i in range(4)]
+            chunks = [blobs[0], blobs[1], blobs[0], blobs[2], blobs[3], blobs[1]]
+            ref = store_blob(directory, encode({'chunks': chunks}), 5)
+            limit = sum(chunk['size'] for chunk in blobs[:2])
+            with patch('index_runtime.PACK_BYTES', limit):
+                catalog = full_catalog(directory, ref)
+                self.assertEqual(catalog, full_catalog(directory, ref, verify_only=True))
+            self.assertEqual(catalog['indexSha256'], ref['sha256'])
+            self.assertEqual([p['chunks'] for p in catalog['packs']], [[0, 1], [3, 4]])
+            for pack in catalog['packs']:
+                body = (directory / (pack['sha256'] + '.pack.bin')).read_bytes()
+                expected = b''.join((directory / (chunks[i]['sha256'] + '.gz.bin')).read_bytes()
+                                    for i in pack['chunks'])
+                self.assertEqual(body, expected)
+                self.assertEqual(len(body), pack['size'])
+                self.assertLessEqual(len(body), limit)
 
     def test_pack_and_reconstruct(self):
         with tempfile.TemporaryDirectory() as td:

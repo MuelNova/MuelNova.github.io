@@ -13,7 +13,7 @@ import {normalizeGdbPrompt} from './terminalColors.ts'
 import {refreshForCommand,isPageWrite} from './gdbRefresh.ts'
 import {pwndbgBootstrap} from './pwndbgBootstrap.ts'
 import {auditedGdbIndex,gdbLaunchCommand,guestConsoleLines,kernelProgress,miConsoleAdapter} from './guestBoot.ts'
-import {emptyGdbState,emptyStartup,updateStartup,type StartupUpdate,type GdbState,type ResumeKind,type StartAt,type GdbActions} from './gdbTypes.ts'
+import {createFileTimeEstimate,emptyGdbState,emptyStartup,updateStartup,type StartupUpdate,type GdbState,type ResumeKind,type StartAt,type GdbActions} from './gdbTypes.ts'
 
 const obj=(v:MiValue|undefined):Record<string,MiValue>=> v && typeof v==='object' && !Array.isArray(v)? v:{}
 const arr=(v:MiValue|undefined):MiValue[]=>Array.isArray(v)?v:[]
@@ -300,6 +300,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     bootTimer=undefined
     if(!signal.aborted && bootLog.length){const lines=bootLog;bootLog=[];patch({startup:updateStartup(state.startup,{lines})})}
   }
+  const estimateFiles=createFileTimeEstimate()
   function report(event:StartupUpdate){
     if(signal.aborted||state.status!=='loading')return
     if(event.lines?.length){bootLog=bootLog.concat(event.lines).slice(-48)}
@@ -311,6 +312,9 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
         if(event.stage===state.startup.stage && event.detail===state.startup.detail &&
           event.loadedBytes!==event.totalBytes && now-lastByteUpdate<100)return
         lastByteUpdate=now
+        if(event.stage==='download'&&event.totalBytes){
+          event={...event,estimatedFileFinish:estimateFiles(Date.now(),event.loadedBytes,event.totalBytes,event.persistentBytesRead)}
+        }
       }
       const lines=bootLog;bootLog=[]
       const startup=updateStartup(state.startup,{...event,lines})
@@ -337,7 +341,8 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     wakeOnResume=true
   }
   try{
-    const assets=await wait(daemon?daemon.getAssets(load,report):load(signal,report),180_000),{sdk,elf,source}=assets
+    // The loader times out stalled HTTP requests; active transfers can take minutes.
+    const assets=await bounded(daemon?daemon.getAssets(load,report):load(signal,report),signal),{sdk,elf,source}=assets
     const indexed=assets.variant==='indexed',portable=assets.variant==='portable'
     patch({source,startAt})
     if(!daemon){
@@ -385,8 +390,8 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     let startingPlugin=false
     const reportDebuggerProgress=()=>{
       const stage=startingPlugin?'pwndbg':'debugger'
-      if(assets.variant!=='indexed'){
-        report({stage,detail:startingPlugin?'Loading Pwndbg':'Starting GNU GDB'})
+      if(assets.variant!=='indexed'||assets.hasCompleteRuntime){
+        report({stage,detail:startingPlugin?'Initializing the Pwndbg plugin':'Launching the debugger in Linux'})
         return
       }
       const {bytesLoaded,chunksLoaded,persistentBytesRead}=assets.stats
@@ -395,7 +400,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       report({stage,detail:`${chunksLoaded} runtime blocks read`,loadedBytes:bytesLoaded,persistentBytesRead})
     }
     reportDebuggerProgress()
-    if(assets.variant==='indexed')startupStatsTimer=setInterval(reportDebuggerProgress,500)
+    if(assets.variant==='indexed'&&!assets.hasCompleteRuntime)startupStatsTimer=setInterval(reportDebuggerProgress,500)
     const child=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}),90_000)
     void child.ended.catch(()=>{})
     mi=createMi(child,{onRecord:r=>{

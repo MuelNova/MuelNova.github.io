@@ -35,12 +35,12 @@ export async function getLiveAvailability(signal?: AbortSignal): Promise<Availab
   }
 }
 
-export function bounded<T>(promise: Promise<T>, signal: AbortSignal, ms: number, message: string) {
+export function bounded<T>(promise: Promise<T>, signal: AbortSignal, ms?: number, message = 'Operation timed out.') {
   signal.throwIfAborted()
   return new Promise<T>((resolve, reject) => {
     const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', abort) }
     const abort = () => { finish(); reject(signal.reason) }
-    const timer = setTimeout(() => { finish(); reject(Error(message)) }, ms)
+    const timer = ms === undefined ? undefined : setTimeout(() => { finish(); reject(Error(message)) }, ms)
     signal.addEventListener('abort', abort, {once: true})
     promise.then(value => {finish(); resolve(value)}, error => {finish(); reject(error)})
   })

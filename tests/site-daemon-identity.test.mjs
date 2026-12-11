@@ -53,3 +53,27 @@ test('fresh site stages the mounted ELF and source in the web root and only crea
   await assert.rejects(startSiteDaemon(new AbortController().signal,()=>{},async()=>({sdk,elf:original,source:src})),/stop after spawn/)
   assert.deepEqual(calls,[['sh','-ec',plan.join('; ')],['/var/www/zm.md',[],{pty:false}]])
 })
+
+test('reopening during asset preparation joins one transfer at its current byte count',async()=>{
+  let display
+  const vm={stop(){},async exec(){return {exitCode:0,stdout:'',stderr:''}},async spawn(){
+    const f=display.open('/frame',{write:true})
+    f.write(0,new Uint8Array(SITE_FRAME_BYTES));f.close()
+    return {pid:8,ended:new Promise(()=>{})}
+  }}
+  const sdk={async checkSupport(){return {ok:true,problems:[]}},async createKernel(opts){display=opts.mounts['/display'].fs;return vm}}
+  const site=await startSiteDaemon(new AbortController().signal,()=>{},async()=>({sdk,source:'',elf:new Uint8Array()}))
+  try{
+    const gate=Promise.withResolvers(),old=[],next=[]
+    let emit,calls=0
+    const loader=(_signal,report)=>{calls++;emit=report;return gate.promise}
+    const first=site.getAssets(loader,e=>old.push(e.loadedBytes))
+    emit({stage:'download',loadedBytes:30,totalBytes:90})
+    const second=site.getAssets(loader,e=>next.push(e.loadedBytes))
+    assert.deepEqual(next,[30])
+    emit({stage:'download',loadedBytes:90,totalBytes:90})
+    gate.resolve({})
+    assert.equal(await first,await second)
+    assert.deepEqual(old,[30]);assert.deepEqual(next,[30,90]);assert.equal(calls,1)
+  }finally{site.close()}
+})

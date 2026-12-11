@@ -150,16 +150,41 @@ class PreparedRuntimeChecks(unittest.TestCase):
             with self.assertRaises((ValueError, OSError)):
                 self.run_prepare('--check-published')
 
-    def test_published_check_rejects_a_missing_startup_pack(self):
+    def test_full_pack_repaired_offline_and_catalog_validated(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())
-        manifest['startup'] = {
-            'version': 1, 'indexSha256': manifest['indexed']['index']['sha256'], 'pageSize': 32768,
-            'packs': [{'sha256': 'a' * 64, 'size': 32, 'rawSize': 16, 'pages': [0]}],
-        }
-        path.write_text(json.dumps(manifest))
-        with self.assertRaisesRegex(ValueError, 'Incomplete published Pwndbg runtime'):
+        pack = manifest['full']['packs'][0]
+        blob = self.output / 'indexed' / (pack['sha256'] + '.pack.bin')
+        original = blob.read_bytes()
+        blob.write_bytes(bytes(len(original)))
+        with self.assertRaisesRegex(ValueError, 'Missing or corrupt runtime blob'):
             self.run_prepare('--check-published')
+        with patch.object(prepare, 'acquire', side_effect=AssertionError('Unexpected archive preparation')):
+            self.run_prepare('--if-needed')
+        self.assertEqual(blob.read_bytes(), original)
+        pack['chunks'].append(pack['chunks'][0])
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, 'does not match the filesystem index'):
+            self.run_prepare('--check-published')
+
+    def test_reuses_previous_manifest_and_prunes_only_unreferenced_generated_files_from_export(self):
+        path = self.output / 'manifest.json'
+        manifest = json.loads(path.read_bytes())
+        del manifest['full']
+        manifest['startup'] = {'version': 1, 'packs': []}
+        path.write_text(json.dumps(manifest))
+        directory = self.output / 'indexed'
+        obsolete = directory / ('a' * 64 + '.gz.bin')
+        unrelated = directory / 'example.txt'
+        obsolete.write_bytes(b'old start-up data')
+        unrelated.write_bytes(b'developer note')
+        self.run_prepare('--if-needed')
+        self.assertNotIn('startup', json.loads(path.read_bytes()))
+        self.assertTrue(obsolete.exists())
+        self.run_prepare('--check-published', '--prune-unused')
+        self.assertFalse(obsolete.exists())
+        self.assertTrue(unrelated.is_file())
+        self.run_prepare('--check-published')
 
     def test_stale_or_damaged_package_retries_official_release(self):
         path = self.output / 'manifest.json'

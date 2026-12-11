@@ -228,3 +228,169 @@ test('four startup pack requests can overlap, join real reads and abort together
   await warm
   assert.equal(active.length,4)
 })
+
+function fullFixture(texts=['abcd','efgh','abcd','ijkl'],layout=[[0,2],[1,3,4,6]]) {
+  const f=fixture(texts)
+  const contents=Buffer.concat(['0123','4567','89ab',...texts].map(text=>Buffer.from(text)))
+  f.manifest.entries['/all']=['f',420,0,contents.length]
+  const ref=f.reference(),blobs=new Map()
+  const packs=layout.map(chunks=>{
+    const data=Buffer.concat(chunks.map(i=>f.blobs.get(f.chunks[i].sha256)))
+    const sha256=createHash('sha256').update(data).digest('hex')
+    blobs.set(sha256,data)
+    return {sha256,size:data.length,chunks}
+  })
+  const catalog={version:1,indexSha256:ref.index.sha256,packs}
+  const packReads=[]
+  const getPack=async pack=>{
+    packReads.push(pack.sha256)
+    assert.ok(blobs.has(pack.sha256))
+    return new Uint8Array(blobs.get(pack.sha256))
+  }
+  return {...f,contents,ref,catalog,blobsByPack:blobs,packReads,getPack}
+}
+
+test('a complete download retains every distinct compressed chunk after raw eviction, even without disk storage',async()=>{
+  const f=fullFixture(),life=new AbortController(),progress=[]
+  const distinct=new Map(f.chunks.map(chunk=>[chunk.sha256,chunk.size]))
+  const totalBytes=f.ref.index.size+[...distinct.values()].reduce((a,b)=>a+b,0)
+  const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
+    cacheBytes:4,compressedCacheBytes:0,
+    fullDownload:{catalog:f.catalog,getPack:f.getPack,onProgress:p=>progress.push({...p})},
+  })
+  assert.deepEqual(f.reads,[f.ref.index.sha256])
+  assert.deepEqual(f.packReads.toSorted(),f.catalog.packs.map(pack=>pack.sha256).toSorted())
+  assert.equal(runtime.stats.inflations,0)
+  assert.ok(progress.length>=2)
+  assert.ok(progress[0].loadedBytes<totalBytes)
+  assert.ok(progress.every((p,i)=>p.totalBytes===totalBytes&&p.loadedBytes<=totalBytes&&
+    p.loadedBytes>=(progress[i-1]?.loadedBytes??0)&&p.persistentBytesRead===0))
+  assert.equal(progress.at(-1).loadedBytes,totalBytes)
+  const previousReads=[...f.reads,...f.packReads]
+  f.blobs.clear()
+  f.blobsByPack.clear()
+  const file=runtime.runtimeFs.open('/all',flags)
+  for(let i=0;i<2;i++)assert.deepEqual(Buffer.from(await file.read(0,f.contents.length)),f.contents)
+  assert.deepEqual([...f.reads,...f.packReads],previousReads)
+  life.abort()
+  await assert.rejects(file.read(0,4),{name:'AbortError'})
+})
+
+test('a full download disallows a catalog that substitutes a duplicate index or omits a canonical chunk',async()=>{
+  for(const change of [
+    c=>{c.packs[1].chunks[1]=5}, // Chunk 5 repeats the SHA at canonical position 3.
+    c=>{c.packs.pop()},
+    c=>{c.indexSha256='0'.repeat(64)},
+    c=>{c.packs[0].size++},
+  ]){
+    const f=fullFixture(),life=new AbortController()
+    change(f.catalog)
+    const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
+      compressedCacheBytes:1,fullDownload:{catalog:f.catalog,getPack:f.getPack},
+    })
+    assert.deepEqual(f.packReads,[])
+    const expected=[...new Set(f.chunks.map(chunk=>chunk.sha256))]
+    assert.deepEqual(f.reads.slice(1).toSorted(),expected.toSorted())
+    f.blobs.clear()
+    assert.deepEqual(Buffer.from(await runtime.runtimeFs.open('/all',flags).read(0,f.contents.length)),f.contents)
+    life.abort()
+  }
+})
+
+test('a correctly hashed pack with a wrong slice falls back to verified canonical bytes',async()=>{
+  const f=fullFixture(),life=new AbortController()
+  const bad=f.catalog.packs[0]
+  const bytes=Buffer.from(f.blobsByPack.get(bad.sha256))
+  bytes[bytes.length-1]^=1
+  bad.sha256=createHash('sha256').update(bytes).digest('hex')
+  f.blobsByPack.set(bad.sha256,bytes)
+  const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
+    fullDownload:{catalog:f.catalog,getPack:f.getPack},
+  })
+  assert.ok(f.packReads.includes(bad.sha256))
+  assert.ok(f.reads.includes(f.chunks[bad.chunks.at(-1)].sha256))
+  for(const i of f.catalog.packs[1].chunks)assert.ok(!f.reads.includes(f.chunks[i].sha256))
+  assert.deepEqual(Buffer.from(await runtime.runtimeFs.open('/all',flags).read(0,f.contents.length)),f.contents)
+  life.abort()
+})
+
+test('a second full preparation reads verified packs and index entirely from the persistent cache',async()=>{
+  const f=fullFixture(),disk=new Map()
+  const options={
+    blobCache:{
+      read:async ref=>disk.get(ref.sha256),
+      write:async(ref,data)=>{disk.set(ref.sha256,data.slice())},
+    },
+    fullDownload:{catalog:f.catalog,getPack:f.getPack},
+  }
+  const cold=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,options)
+  cold.runtimeFs.close()
+  f.reads.length=f.packReads.length=0
+  f.blobs.clear()
+  f.blobsByPack.clear()
+  const progress=[]
+  const warm=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,{
+    ...options,fullDownload:{...options.fullDownload,onProgress:p=>progress.push({...p})},
+  })
+  assert.deepEqual([...f.reads,...f.packReads],[])
+  const final=progress.at(-1)
+  assert.ok(final.totalBytes>0)
+  assert.equal(final.loadedBytes,final.totalBytes)
+  assert.equal(final.persistentBytesRead,final.totalBytes)
+  assert.deepEqual(Buffer.from(await warm.runtimeFs.open('/all',flags).read(0,f.contents.length)),f.contents)
+  warm.runtimeFs.close()
+})
+
+test('cancelling a full preparation aborts all four active requests and never starts queued packs',async()=>{
+  const f=fullFixture(['abcd','efgh','ijkl'],[[0],[1],[2],[3],[4],[5]])
+  const life=new AbortController(),started=[]
+  const four=Promise.withResolvers()
+  const opening=openIndexedRuntime(f.ref,f.get,life.signal,{fullDownload:{
+    catalog:f.catalog,getPack:(_pack,signal)=>{
+      started.push(signal)
+      if(started.length===4)four.resolve()
+      return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+    },
+  }})
+  await Promise.race([four.promise,opening.then(()=>assert.fail('Runtime opened before the packs were ready'))])
+  life.abort()
+  await assert.rejects(opening,{name:'AbortError'})
+  assert.equal(started.length,4)
+  assert.ok(started.every(signal=>signal.aborted))
+  assert.deepEqual(f.reads,[f.ref.index.sha256])
+})
+
+test('an unrecoverable chunk failure cannot publish a partially prepared filesystem',async()=>{
+  const f=fullFixture()
+  f.blobs.get(f.chunks[1].sha256)[0]^=1
+  await assert.rejects(openIndexedRuntime(f.ref,f.get,new AbortController().signal,{
+    fullDownload:{catalog:f.catalog,getPack:async()=>{throw new Error('Pack unavailable')}},
+  }),/integrity/)
+})
+
+test('the progress bar moves within a pack and reaches its exact total only after verification',async()=>{
+  const f=fullFixture([],[[0,1,2]]),progress=[]
+  const gate=Promise.withResolvers(),transferred=Promise.withResolvers()
+  const unpack=f.catalog.packs[0],half=Math.floor(unpack.size/2),totalBytes=f.ref.index.size+unpack.size
+  const loading=openIndexedRuntime(f.ref,f.get,new AbortController().signal,{fullDownload:{
+    catalog:f.catalog,
+    getPack:async(pack,_signal,onBytes)=>{
+      onBytes(half)
+      onBytes(pack.size)
+      transferred.resolve()
+      await gate.promise
+      return f.getPack(pack)
+    },
+    onProgress:p=>progress.push(p.loadedBytes),
+  }})
+  await Promise.race([transferred.promise,loading.then(()=>assert.fail('Runtime published before transfer completed'))])
+  try {
+    assert.ok(progress.includes(f.ref.index.size+half))
+    assert.ok(progress.every(bytes=>bytes<totalBytes))
+  } finally {
+    gate.resolve()
+    const runtime=await loading
+    runtime.runtimeFs.close()
+  }
+  assert.equal(progress.at(-1),totalBytes)
+})
