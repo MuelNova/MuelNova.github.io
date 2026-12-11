@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import {textCommand} from '../src/homeboot/liveEdits.ts'
 import {siteFieldRange} from '../src/homeboot/siteLayout.ts'
+import {gdbStartupProfile} from '../src/homeboot/gdbStartupProfile.ts'
 
 async function asset(name, encoding) {
   try {
@@ -93,17 +94,25 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     assert.ok(manifest.indexed, 'Missing indexed runtime. Run python3 experiments/gdb-runtime/index_runtime.py or npm run setup:pwndbg.')
     const {openIndexedRuntime} = await import('../src/homeboot/indexedRuntime.ts')
     async function readBlob(ref, abort, extension) {
-      assert.equal(runtime, undefined, 'The complete debugger must not read package files after preparation')
       const data = await readFile(new URL('../public/lab/gdb-runtime/indexed/' + ref.sha256 + extension, import.meta.url), {signal: abort})
       uniqueBlobs.add(ref.sha256)
       counts.blobReads++
       counts.compressedReadBytes += data.byteLength
       return data
     }
-    runtime = await openIndexedRuntime(manifest.indexed, (ref, abort) => readBlob(ref, abort, '.gz.bin'), signal, {
-      fullDownload: {catalog: manifest.full, getPack: (ref, abort) => readBlob(ref, abort, '.pack.bin')},
-    })
-    assert.ok(runtime.hasCompleteRuntime)
+    const profiled = manifest.indexed.index.sha256 === gdbStartupProfile.indexSha256
+    runtime = await openIndexedRuntime(manifest.indexed, (ref, abort) => readBlob(ref, abort, '.gz.bin'), signal,
+      profiled ? {startupDownload: {
+        indices: gdbStartupProfile.chunks, catalog: manifest.startupChunks, getPack: (ref, abort) => readBlob(ref, abort, '.pack.bin'),
+      }} : undefined)
+    assert.equal(runtime.hasPreparedStartup, profiled)
+    if (profiled) {
+      const packs = manifest.startupChunks.packs
+      assert.deepEqual(packs.flatMap(pack => pack.chunks), [...gdbStartupProfile.chunks])
+      assert.equal(counts.blobReads, packs.length + 1, 'Preparation should fetch only the index and the startup packs')
+      assert.equal(counts.compressedReadBytes, manifest.indexed.index.size + packs.reduce((n, pack) => n + pack.size, 0))
+      metrics.preparedBytes = counts.compressedReadBytes
+    }
     const fs = runtime.runtimeFs
     const observed = {...fs, open(path, flags) {
       const handle = fs.open(path, flags)
@@ -252,6 +261,9 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     session = await openGdbSession(life.signal, onState, load, startAt, daemon)
     await atPrompt()
     metrics.cold = {ms: elapsed(), ...snapshot(), overlayArchiveBytes}
+    if (metrics.preparedBytes !== undefined && startAt === 'attach') {
+      assert.equal(metrics.cold.compressedReadBytes, metrics.preparedBytes, 'The startup packs should cover the path to the first attached prompt')
+    }
     t.diagnostic('Cold Pwndbg prompt (' + startAt + ') ' + JSON.stringify(metrics.cold))
     assert.equal(prematureStop, undefined, 'A bare or uninitialized GDB stop was exposed')
     assert.ok(phases.cold.some(x => x.stage === 'debugger'), 'Missing GDB startup progress')
@@ -323,7 +335,6 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await atPrompt()
     metrics.firstPwndbgCommand = {command:'context regs', requestToOutputMs:Math.round(performance.now()-requestTime),
       additionalCompressedReadBytes:counts.compressedReadBytes-beforeContext.compressedReadBytes, additionalBlobReads:counts.blobReads-beforeContext.blobReads}
-    assert.equal(metrics.firstPwndbgCommand.additionalBlobReads, 0, 'Register inspection must work from resident data')
     assert.equal(state.pluginStatus, 'ready')
     assert.doesNotMatch(recent(start), /undefined command|traceback|not initialized/i)
     assert.match(state.prompt ?? '', /pwndbg/i)
@@ -347,7 +358,7 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await session.command('set var page.title[0] = 77')
     assert.deepEqual(live(),defaults)
     assert.equal(pluginTransitions.filter(e=>e.status==='loading').length,1)
-    t.diagnostic('Already-loaded commands '+JSON.stringify({version:metrics.firstResponse,context:metrics.firstPwndbgCommand,telescopeMs:metrics.telescopeMs}))
+    t.diagnostic('Interactive commands '+JSON.stringify({version:metrics.firstResponse,context:metrics.firstPwndbgCommand,telescopeMs:metrics.telescopeMs}))
 
     // A missing symbol is an ordinary GDB diagnostic; subsequent commands
     // must keep working in the same stopped inferior.

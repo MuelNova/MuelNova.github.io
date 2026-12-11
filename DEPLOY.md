@@ -33,7 +33,7 @@ curl -fsS https://zm.md/lab/gdb-runtime/manifest.json | python3 -c 'import json,
 
 普通首页使用 `/lab/runtime/` 下的 SDK 和内核，以及 `/lab/zm.md` 与 `/lab/zm.c`。在静态服务器上将 `zm.md` 作为二进制文件原样返回，响应类型为 `application/octet-stream`。`zm.c` 使用 `text/plain`。Cloudflare 的规则在 [public/_headers](./public/_headers)。两份文件需要一起更新，以确保 GDB 的源码行与指令匹配。
 
-网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。可见标签页打开控制台就会开始准备，首页首帧已经发布且过去成功使用过调试器的浏览器也会在空闲时准备。当前 v1 清单带有 `indexed` 字段，指向压缩索引。网页按 `full.packs` 一次备齐压缩数据，在启动 GDB 前校验每个原始分块。访客随后从只读的 `/opt/pwndbg` 挂载读取文件，宿主按需解压内存中的数据。清单每次重新验证，`indexed/` 下按内容寻址的文件可长期缓存。发布时一起提供清单和它引用的全部文件。
+网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。可见标签页打开控制台就会开始准备，首页首帧已经发布且过去成功使用过调试器的浏览器也会在空闲时准备。当前 v1 清单带有 `indexed` 字段，指向压缩索引。网页按 `startupChunks.packs` 下载启动块，在启动 GDB 前完成校验。访客从只读的 `/opt/pwndbg` 挂载读取文件，宿主按需解压。调试命令首次访问启动范围之外的块时，网页按索引读取该块。清单每次重新验证，`indexed/` 下按内容寻址的文件可长期缓存。发布时一起提供清单和它引用的全部文件。
 
 旧的 v1 清单没有 `indexed` 字段，网页仍可下载和校验它列出的 `part-*.bin`，再在访客内解包。已有旧版 `public/lab/gdb-runtime/manifest.json` 和匹配的 `root.tar.gz` 时，可以直接运行以下命令生成索引和块，无需重新下载上游包。
 
@@ -74,7 +74,7 @@ ZM_PWNDBG_RUNTIME=overlay ZM_PWNDBG_METRICS=/tmp/zm-pwndbg-overlay.json npm run 
 
 成功停到目标并进入提示符后，网页会在本地记下一个使用标记。以后的访问可在可见标签页首帧后的空闲时段预热。标记不包含 PID、命令或页面改动。若浏览器禁用本地存储，打开控制台仍能触发预热。需要用户选择 portable 归档的离线启动器跳过预热，直到提交调试命令才请求文件。前台启动失败可展开 **Boot log**，并用 **Back to shell** 回到原 shell。
 
-冷启动、后台预热和命令执行可单独测量。第一条命令使用完整运行时，并断言准备完成后所有调试操作均无需再读取分发文件。后两条使用本地按需文件读取器，分别检查普通附加和入口暂停。
+第一条命令测量预载启动块后到首个提示符的耗时，以及执行调试命令时的额外读取量。后两条使用本地按需文件读取器，分别检查后台预热后的普通附加和入口暂停。
 
 ```sh
 ZM_PWNDBG_METRICS=/tmp/zm-cold.json npm run test:pwndbg
@@ -82,13 +82,17 @@ node experiments/gdb-runtime/check-prewarm.mjs
 node experiments/gdb-runtime/check-prewarm.mjs --entry
 ```
 
-### 完整下载和缓存
+### 启动下载和缓存
 
-当前发布包含 650 个不同的压缩块。构建时将它们按索引顺序合成 22 个约 8 MiB 的传输包。浏览器并行准备最多四个包，加上索引共 **176,142,071 字节（167.98 MiB）**。首次下载比上一版只取启动页所需的约 25 MiB 更大。进入 `pwndbg>` 后，所有运行时分块都已驻留内存，`context regs` 等命令可以直接使用。若清单缺少 `full` 或部分传输包不可用，加载器会在启动前从原始索引块补齐。
+当前版本将冷启动实测用到的 134 个块合为 6 个传输包，最多同时下载 4 个。压缩数据和索引共 **45,959,116 字节（43.83 MiB）**，另有一个小清单。浏览器在 GDB 启动前备齐这些块。其余块首次被命令读到时再加载。同版本的启动包缺失时，加载器按原始块补齐启动所需的数据。
+
+以本地 HTTP 服务和 Node Worker 启动真实 Pwndbg，从空缓存到可用提示符共发出 8 个运行时请求（清单、索引和 6 个包）。首次执行 `context regs` 补读 6 个块，共 588,780 字节（0.56 MiB）。接着执行 `info functions draw_title` 没有额外请求。用持久缓存模拟刷新后，同样的流程只请求了 2,923 字节的清单。
+
+升级 Pwndbg 后，可运行 `node experiments/gdb-runtime/check-prewarm.mjs --write-startup-profile` 重新记录真实启动的读取范围，提交更新后的 `experiments/gdb-runtime/startup-pages.json` 和 `src/homeboot/gdbStartupProfile.ts`。构建会为匹配的索引生成启动包。
 
 打开调试器时，面板显示已完成量、总量和百分比。缓存命中的字节也计入完成量。下载期间有足够样本后显示预计剩余时间。数据就绪后面板会显示 GDB 启动、Pwndbg 初始化和附加阶段。首次只浏览首页不会下载调试包，省流量模式会等待用户执行调试器命令。
 
-浏览器的 Cache Storage 按运行时索引版本保存校验过的压缩文件。同版本刷新后会重新检查清单，并从本地缓存恢复已保存的数据。缓存不可用时仍可完成下载，当前调试会话会一直持有压缩文件，关闭或刷新页面时释放。
+浏览器的 Cache Storage 按运行时索引版本保存校验过的压缩文件。同版本刷新后会重新检查清单，并从本地缓存恢复已保存的数据。缓存不可用时仍可完成下载。本次会话会一直保留启动块。后续按需读取的块使用有大小上限的内存缓存。
 
 ## 发布检查
 

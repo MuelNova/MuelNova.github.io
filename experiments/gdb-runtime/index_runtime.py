@@ -75,12 +75,22 @@ def read_index(directory, ref):
 
 
 PACK_BYTES = 8 * 1024**2
+STARTUP_PROFILE = Path(__file__).with_name("startup-pages.json")
 
 
-def full_catalog(directory, ref, *, index=None, verify_only=False):
-    """Concatenate the canonical gzip members without recompressing or repeating them."""
+def startup_chunk_catalog(directory, ref, *, index=None, verify_only=False):
+    """Pack the canonical gzip chunks touched by the recorded startup reads, in order."""
+    profile = json.loads(STARTUP_PROFILE.read_bytes())
+    if profile["indexSha256"] != ref["sha256"]:
+        return None
     if index is None:
         index = read_index(directory, ref)
+    page_size, pages = profile["pageSize"], profile["pages"]
+    if (type(page_size) is not int or page_size <= 0 or index["chunkSize"] % page_size
+            or not isinstance(pages, list) or not pages
+            or not all(type(p) is int and 0 <= p * page_size < index["total"] for p in pages)):
+        raise ValueError("Invalid Pwndbg startup page profile")
+    positions = dict.fromkeys(p * page_size // index["chunkSize"] for p in pages)
     seen = {}
     packs = []
     members = []
@@ -93,7 +103,8 @@ def full_catalog(directory, ref, *, index=None, verify_only=False):
         members.clear()
         payload.clear()
 
-    for i, chunk in enumerate(index['chunks']):
+    for i in positions:
+        chunk = index['chunks'][i]
         sha = chunk['sha256']
         if sha in seen:
             if seen[sha] != chunk:
@@ -108,6 +119,14 @@ def full_catalog(directory, ref, *, index=None, verify_only=False):
     if members:
         flush()
     return dict(version=1, indexSha256=ref['sha256'], packs=packs)
+
+
+def with_startup_chunks(manifest, directory, *, index=None, verify_only=False):
+    current = {k: v for k, v in manifest.items() if k not in ("startup", "full", "startupChunks")}
+    catalog = startup_chunk_catalog(directory, current["indexed"]["index"], index=index, verify_only=verify_only)
+    if catalog is not None:
+        current["startupChunks"] = catalog
+    return current
 
 
 def build_index(archive, output, chunk_size=CHUNK_BYTES):
@@ -182,8 +201,7 @@ def reuse_overlay(folder):
         raise ValueError("Local archive does not match the verified runtime manifest")
     directory = folder / "indexed"
     manifest["indexed"] = build_index(archive, directory)
-    manifest["full"] = full_catalog(directory, manifest["indexed"]["index"])
-    manifest.pop("startup", None)
+    manifest = with_startup_chunks(manifest, directory)
     # Publish the manifest only after every immutable blob exists.
     write_atomic(manifest_file, encode(manifest) + b"\n")
     print("Indexed Pwndbg runtime ready.", flush=True)

@@ -1,11 +1,12 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
-import type {openIndexedRuntime,IndexedReference,FullRuntimeCatalog} from './indexedRuntime.ts'
+import type {openIndexedRuntime,IndexedReference,StartupChunkCatalog} from './indexedRuntime.ts'
 import {browserBlobCache} from './gdbBlobCache.ts'
+import {gdbStartupProfile} from './gdbStartupProfile.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
 export type GdbAssets = CommonAssets & ({overlay:Uint8Array; variant?:'overlay'|'portable'} | Awaited<ReturnType<typeof openIndexedRuntime>>)
 type Part = {file:string;size:number;sha256:string}
-type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;full?:FullRuntimeCatalog}
+type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;startupChunks?:StartupChunkCatalog}
 async function digest(bytes:Uint8Array<ArrayBuffer>){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
 }
@@ -87,11 +88,12 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
         (blob,abort)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size),
         signal,{
           blobCache:browserBlobCache(m.indexed.index?.sha256),
-          fullDownload:{
-            catalog:m.full,
+          startupDownload:m.indexed.index?.sha256===gdbStartupProfile.indexSha256?{
+            indices:gdbStartupProfile.chunks,
+            catalog:m.startupChunks,
             getPack:(pack,abort,onBytes)=>readRuntimeFile('indexed/'+pack.sha256+'.pack.bin',abort,pack.size,onBytes),
-            onProgress:progress=>report?.({stage:'download',detail:'Preparing the complete Pwndbg runtime',...progress}),
-          },
+            onProgress:progress=>report?.({stage:'download',detail:'Loading Pwndbg startup files',...progress}),
+          }:undefined,
         })
     }
     if(m.version!==1||!Number.isSafeInteger(m.size)||m.size<=0||m.size>512*1024**2||!Array.isArray(m.parts)||!m.parts.length||

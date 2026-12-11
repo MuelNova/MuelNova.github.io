@@ -390,7 +390,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     let startingPlugin=false
     const reportDebuggerProgress=()=>{
       const stage=startingPlugin?'pwndbg':'debugger'
-      if(assets.variant!=='indexed'||assets.hasCompleteRuntime){
+      if(assets.variant!=='indexed'||assets.hasPreparedStartup){
         report({stage,detail:startingPlugin?'Initializing the Pwndbg plugin':'Launching the debugger in Linux'})
         return
       }
@@ -400,7 +400,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       report({stage,detail:`${chunksLoaded} runtime blocks read`,loadedBytes:bytesLoaded,persistentBytesRead})
     }
     reportDebuggerProgress()
-    if(assets.variant==='indexed'&&!assets.hasCompleteRuntime)startupStatsTimer=setInterval(reportDebuggerProgress,500)
+    if(assets.variant==='indexed'&&!assets.hasPreparedStartup)startupStatsTimer=setInterval(reportDebuggerProgress,500)
     const child=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}),90_000)
     void child.ended.catch(()=>{})
     mi=createMi(child,{onRecord:r=>{

@@ -131,6 +131,14 @@ class PreparedRuntimeChecks(unittest.TestCase):
         # Package a small fixture through the real command; only skip downloading and booting Linux.
         with patch.object(prepare, 'acquire', return_value=self.archive), patch.object(prepare.subprocess, 'run'):
             self.run_prepare(str(self.archive), '--sha256', prepare.PINNED_ASSET.sha256)
+        manifest = json.loads((self.output / 'manifest.json').read_bytes())
+        self.profile = root / 'startup-pages.json'
+        self.profile.write_text(json.dumps({'indexSha256': manifest['indexed']['index']['sha256'],
+                                            'pageSize': 8, 'pages': [0, 1]}))
+        profile_patch = patch('index_runtime.STARTUP_PROFILE', self.profile)
+        profile_patch.start()
+        self.addCleanup(profile_patch.stop)
+        self.run_prepare('--if-needed')
 
     def run_prepare(self, *args):
         args = ['prepare.py', '--output', str(self.output), *args]
@@ -150,10 +158,10 @@ class PreparedRuntimeChecks(unittest.TestCase):
             with self.assertRaises((ValueError, OSError)):
                 self.run_prepare('--check-published')
 
-    def test_full_pack_repaired_offline_and_catalog_validated(self):
+    def test_startup_pack_repaired_offline_and_catalog_validated(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())
-        pack = manifest['full']['packs'][0]
+        pack = manifest['startupChunks']['packs'][0]
         blob = self.output / 'indexed' / (pack['sha256'] + '.pack.bin')
         original = blob.read_bytes()
         blob.write_bytes(bytes(len(original)))
@@ -170,8 +178,8 @@ class PreparedRuntimeChecks(unittest.TestCase):
     def test_reuses_previous_manifest_and_prunes_only_unreferenced_generated_files_from_export(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())
-        del manifest['full']
-        manifest['startup'] = {'version': 1, 'packs': []}
+        del manifest['startupChunks']
+        manifest['full'] = {'version': 1, 'packs': []}
         path.write_text(json.dumps(manifest))
         directory = self.output / 'indexed'
         obsolete = directory / ('a' * 64 + '.gz.bin')
@@ -179,11 +187,20 @@ class PreparedRuntimeChecks(unittest.TestCase):
         obsolete.write_bytes(b'old start-up data')
         unrelated.write_bytes(b'developer note')
         self.run_prepare('--if-needed')
-        self.assertNotIn('startup', json.loads(path.read_bytes()))
+        self.assertNotIn('full', json.loads(path.read_bytes()))
         self.assertTrue(obsolete.exists())
         self.run_prepare('--check-published', '--prune-unused')
         self.assertFalse(obsolete.exists())
         self.assertTrue(unrelated.is_file())
+        self.run_prepare('--check-published')
+
+    def test_unprofiled_index_preserves_demand_loading_and_omits_startup_packs(self):
+        self.profile.write_text(json.dumps({'indexSha256': '0'*64}))
+        self.run_prepare('--if-needed')
+        manifest = json.loads((self.output / 'manifest.json').read_bytes())
+        self.assertNotIn('startupChunks', manifest)
+        self.run_prepare('--check-published', '--prune-unused')
+        self.assertEqual(list((self.output / 'indexed').glob('*.pack.bin')), [])
         self.run_prepare('--check-published')
 
     def test_stale_or_damaged_package_retries_official_release(self):

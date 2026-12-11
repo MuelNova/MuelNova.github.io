@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import test from 'node:test'
 import {gzipSync} from 'node:zlib'
 import {loadGdbAssets} from '../src/homeboot/gdbAssets.ts'
+import {gdbStartupProfile} from '../src/homeboot/gdbStartupProfile.ts'
 
 test('hosted attach keeps the resident SDK, source and executable without another network check',async t=>{
   const resident={sdk:{},source:'source from boot',elf:Uint8Array.of(127,69,76,70)}
@@ -57,17 +58,23 @@ function gzipFile(text){
   return {bytes,ref,url:base+'indexed/'+ref.sha256+'.gz.bin'}
 }
 
-function hostedFixture(t,{withCatalog=true}={}){
+function hostedFixture(t,{withCatalog=true,knownIndex=true}={}){
   const chunks=['GDB!','late'].map(gzipFile)
   const index=gzipFile(JSON.stringify({
     version:1,chunkSize:4,total:8,interp:'/opt/pwndbg/bin/pwndbg',chunks:chunks.map(c=>c.ref),
     entries:{'/':['d',493],'/bin':['d',493],'/bin/pwndbg':['f',493,0,4],'/late':['f',420,4,4]},
   }))
-  const bytes=Buffer.concat(chunks.map(c=>c.bytes))
-  const pack={sha256:digest(bytes),size:bytes.length,chunks:[0,1]}
+  // Stand in for the profile shipped with this build. Only /bin/pwndbg is used at startup.
+  if(knownIndex){
+    const releaseProfile={...gdbStartupProfile}
+    Object.assign(gdbStartupProfile,{indexSha256:index.ref.sha256,chunks:[0]})
+    t.after(()=>Object.assign(gdbStartupProfile,releaseProfile))
+  }
+  const bytes=chunks[0].bytes
+  const pack={sha256:digest(bytes),size:bytes.length,chunks:[0]}
   const packUrl=base+'indexed/'+pack.sha256+'.pack.bin'
   const manifest={version:1,indexed:{version:1,index:index.ref}}
-  if(withCatalog)manifest.full={version:1,indexSha256:index.ref.sha256,packs:[pack]}
+  if(withCatalog)manifest.startupChunks={version:1,indexSha256:index.ref.sha256,packs:[pack]}
   const served=new Map([index,...chunks].map(f=>[f.url,f.bytes]))
   served.set(packUrl,bytes)
   const calls=[]
@@ -100,14 +107,12 @@ function hostedFixture(t,{withCatalog=true}={}){
   return {start,index,chunks,pack,packUrl,calls,served,stored,cache,total:index.bytes.length+bytes.length}
 }
 
-async function readBothFiles(runtime){
-  for(const [path,expected] of [['/bin/pwndbg','GDB!'],['/late','late']]){
-    const file=runtime.runtimeFs.open(path,{read:true})
-    assert.equal(Buffer.from(await file.read(0,4)).toString(),expected)
-  }
+async function readFile(runtime,path){
+  const file=runtime.runtimeFs.open(path,{read:true})
+  return Buffer.from(await file.read(0,4)).toString()
 }
 
-test('hosted transfer streams measurable progress before readiness and keeps all command files resident',{timeout:5000},async t=>{
+test('hosted startup streams progress for the selected working set and loads other files on first read',{timeout:5000},async t=>{
   const f=hostedFixture(t)
   const bytes=f.served.get(f.packUrl)
   const halfway=Math.floor(bytes.length/2)
@@ -131,36 +136,49 @@ test('hosted transfer streams measurable progress before readiness and keeps all
   assert.equal(updates.at(-1).loadedBytes,f.total)
   assert.deepEqual(updates.map(update=>update.loadedBytes),updates.map(update=>update.loadedBytes).toSorted((a,b)=>a-b))
   assert.equal(runtime.stats.inflations,0)
-  f.served.clear()
-  await readBothFiles(runtime)
+  assert.equal(updates.at(-1).detail,'Loading Pwndbg startup files')
+  assert.equal(await readFile(runtime,'/bin/pwndbg'),'GDB!')
   assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.packUrl])
+  assert.equal(await readFile(runtime,'/late'),'late')
+  assert.equal(await readFile(runtime,'/late'),'late')
+  assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.packUrl,f.chunks[1].url])
 })
 
 test('explicit startup completes with Save-Data and an older indexed manifest',async t=>{
   const f=hostedFixture(t,{withCatalog:false})
   t.mock.getter(globalThis,'navigator',()=>({connection:{saveData:true}}))
   const runtime=await f.start()
-  const requests=[manifestUrl,f.index.url,...f.chunks.map(c=>c.url)].sort()
-  assert.deepEqual(f.calls.toSorted(),requests)
-  f.served.clear()
-  await readBothFiles(runtime)
-  assert.deepEqual(f.calls.toSorted(),requests)
+  assert.equal(await readFile(runtime,'/bin/pwndbg'),'GDB!')
+  assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.chunks[0].url])
+  assert.equal(await readFile(runtime,'/late'),'late')
+  assert.equal(f.calls.at(-1),f.chunks[1].url)
 })
 
-test('a second hosted session checks only the manifest and restores the complete runtime',async t=>{
+test('an unrecognized release reads on demand, independent of the manifest startup hints',async t=>{
+  const f=hostedFixture(t,{knownIndex:false})
+  const runtime=await f.start()
+  assert.deepEqual(f.calls,[manifestUrl,f.index.url])
+  assert.equal(await readFile(runtime,'/bin/pwndbg'),'GDB!')
+  assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.chunks[0].url])
+})
+
+test('a second hosted session restores its startup pack and prior command reads from cache',async t=>{
   const f=hostedFixture(t)
   const cold=await f.start()
   assert.equal(cold.stats.persistentBytesRead,0)
   assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.packUrl])
+  assert.equal(await readFile(cold,'/late'),'late')
   cold.runtimeFs.close()
   f.calls.length=0
   f.served.clear()
   const updates=[]
   const warm=await f.start(update=>{if(update.totalBytes===f.total)updates.push(update)})
-  await readBothFiles(warm)
-  assert.deepEqual(f.calls,[manifestUrl])
+  assert.equal(await readFile(warm,'/bin/pwndbg'),'GDB!')
   assert.equal(warm.stats.persistentBytesRead,f.total)
   assert.equal(updates.at(-1).persistentBytesRead,f.total)
+  assert.equal(await readFile(warm,'/late'),'late')
+  assert.equal(warm.stats.persistentBytesRead,f.total+f.chunks[1].ref.size)
+  assert.deepEqual(f.calls,[manifestUrl])
 })
 
 test('a damaged saved pack gets replaced and the following reload stays local',async t=>{
@@ -178,17 +196,17 @@ test('a damaged saved pack gets replaced and the following reload stays local',a
   repaired.runtimeFs.close()
   f.calls.length=0
   f.served.clear()
-  await readBothFiles(await f.start())
+  assert.equal(await readFile(await f.start(),'/bin/pwndbg'),'GDB!')
   assert.deepEqual(f.calls,[manifestUrl])
 })
 
-test('cache restrictions and quota exhaustion still allow commands after the network goes away',async t=>{
+test('cache restrictions and quota exhaustion leave the startup files in memory',async t=>{
   const f=hostedFixture(t)
   t.mock.method(f.cache,'match',async()=>{throw new DOMException('Read denied','SecurityError')})
   t.mock.method(f.cache,'put',async()=>{throw new DOMException('No space','QuotaExceededError')})
   const runtime=await f.start()
   f.served.clear()
-  await readBothFiles(runtime)
+  assert.equal(await readFile(runtime,'/bin/pwndbg'),'GDB!')
   assert.deepEqual(f.calls,[manifestUrl,f.index.url,f.packUrl])
   assert.equal(runtime.stats.persistentBytesRead,0)
   assert.equal(f.stored.size,0)
@@ -204,7 +222,7 @@ test('invalid index bytes never reach persistent storage',async t=>{
   await assert.rejects(f.start(),/integrity/)
   assert.equal(write.mock.callCount(),0)
   f.served.set(f.index.url,f.index.bytes)
-  await readBothFiles(await f.start())
+  assert.equal(await readFile(await f.start(),'/bin/pwndbg'),'GDB!')
 })
 
 test('a failed pack and unavailable fallback do not report completion',async t=>{
@@ -212,11 +230,11 @@ test('a failed pack and unavailable fallback do not report completion',async t=>
   const invalid=Buffer.from(f.served.get(f.packUrl))
   invalid[0]^=1
   f.served.set(f.packUrl,invalid)
-  f.served.delete(f.chunks[1].url)
+  f.served.delete(f.chunks[0].url)
   const progress=[]
   await assert.rejects(f.start(update=>{if(update.totalBytes!==undefined)progress.push(update)}),/missing/)
   assert.ok(progress.length)
   assert.ok(progress.every(p=>p.loadedBytes<p.totalBytes))
-  assert.ok(f.calls.includes(f.chunks[1].url))
+  assert.ok(f.calls.includes(f.chunks[0].url))
   assert.ok(![...f.stored.keys()].some(url=>url.includes(f.pack.sha256)))
 })

@@ -229,7 +229,7 @@ test('four startup pack requests can overlap, join real reads and abort together
   assert.equal(active.length,4)
 })
 
-function fullFixture(texts=['abcd','efgh','abcd','ijkl'],layout=[[0,2],[1,3,4,6]]) {
+function startupChunkFixture(texts=['abcd','efgh','abcd','ijkl'],layout=[[0,2],[1,3,4,6]]) {
   const f=fixture(texts)
   const contents=Buffer.concat(['0123','4567','89ab',...texts].map(text=>Buffer.from(text)))
   f.manifest.entries['/all']=['f',420,0,contents.length]
@@ -247,16 +247,17 @@ function fullFixture(texts=['abcd','efgh','abcd','ijkl'],layout=[[0,2],[1,3,4,6]
     assert.ok(blobs.has(pack.sha256))
     return new Uint8Array(blobs.get(pack.sha256))
   }
-  return {...f,contents,ref,catalog,blobsByPack:blobs,packReads,getPack}
+  const indices=layout.flat()
+  return {...f,contents,ref,indices,catalog,blobsByPack:blobs,packReads,getPack}
 }
 
-test('a complete download retains every distinct compressed chunk after raw eviction, even without disk storage',async()=>{
-  const f=fullFixture(),life=new AbortController(),progress=[]
+test('a prepared startup download retains its selected compressed chunks after raw eviction, even without disk storage',async()=>{
+  const f=startupChunkFixture(),life=new AbortController(),progress=[]
   const distinct=new Map(f.chunks.map(chunk=>[chunk.sha256,chunk.size]))
   const totalBytes=f.ref.index.size+[...distinct.values()].reduce((a,b)=>a+b,0)
   const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
     cacheBytes:4,compressedCacheBytes:0,
-    fullDownload:{catalog:f.catalog,getPack:f.getPack,onProgress:p=>progress.push({...p})},
+    startupDownload:{indices:f.indices,catalog:f.catalog,getPack:f.getPack,onProgress:p=>progress.push({...p})},
   })
   assert.deepEqual(f.reads,[f.ref.index.sha256])
   assert.deepEqual(f.packReads.toSorted(),f.catalog.packs.map(pack=>pack.sha256).toSorted())
@@ -276,17 +277,49 @@ test('a complete download retains every distinct compressed chunk after raw evic
   await assert.rejects(file.read(0,4),{name:'AbortError'})
 })
 
-test('a full download disallows a catalog that substitutes a duplicate index or omits a canonical chunk',async()=>{
+test('only profiled chunks are prepared and pinned, and other reads use the ordinary cache',async()=>{
+  const f=startupChunkFixture(['abcd','0123','ijkl'],[[0,2]])
+  const [first,second]=f.chunks
+  const disk=new Map()
+  const options={
+    cacheBytes:0,compressedCacheBytes:first.size*3,
+    blobCache:{
+      read:async ref=>disk.get(ref.sha256),
+      write:async(ref,data)=>{disk.set(ref.sha256,data.slice())},
+    },
+    startupDownload:{indices:[0,2,4],catalog:f.catalog,getPack:f.getPack},
+  }
+  for(let run=0;run<2;run++){
+    const loaded=f.ref.index.size+f.catalog.packs[0].size
+    const runtime=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,options)
+    assert.equal(runtime.stats.bytesLoaded,loaded)
+    assert.equal(runtime.stats.chunksLoaded,2,'a duplicate digest in the profile is pinned only once')
+    assert.equal(runtime.stats.persistentBytesRead,run===0?0:loaded)
+    const file=runtime.runtimeFs.open('/all',flags)
+    assert.deepEqual(Buffer.from(await file.read(0,4)),f.contents.subarray(0,4))
+    assert.deepEqual(Buffer.from(await file.read(16,4)),f.contents.subarray(16,20))
+    assert.deepEqual(f.reads,run===0?[f.ref.index.sha256]:[])
+    for(const offset of [4,12,0,16])assert.deepEqual(Buffer.from(await file.read(offset,4)),f.contents.subarray(offset,offset+4))
+    assert.deepEqual(f.reads.slice(run===0?1:0),run===0?[second.sha256,f.chunks[3].sha256]:[])
+    assert.equal(runtime.stats.chunksLoaded,4)
+    assert.ok(runtime.stats.compressedCachedBytes<=options.compressedCacheBytes)
+    assert.ok(!f.reads.includes(f.chunks[5].sha256),'an unrequested file should remain unfetched')
+    assert.equal(f.packReads.length,run===0?1:0)
+    runtime.runtimeFs.close(); f.reads.length=0; f.packReads.length=0
+  }
+})
+
+test('a startup download disallows a catalog that substitutes a duplicate index or omits a profiled chunk',async()=>{
   for(const change of [
     c=>{c.packs[1].chunks[1]=5}, // Chunk 5 repeats the SHA at canonical position 3.
     c=>{c.packs.pop()},
     c=>{c.indexSha256='0'.repeat(64)},
     c=>{c.packs[0].size++},
   ]){
-    const f=fullFixture(),life=new AbortController()
+    const f=startupChunkFixture(),life=new AbortController()
     change(f.catalog)
     const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
-      compressedCacheBytes:1,fullDownload:{catalog:f.catalog,getPack:f.getPack},
+      compressedCacheBytes:1,startupDownload:{indices:f.indices,catalog:f.catalog,getPack:f.getPack},
     })
     assert.deepEqual(f.packReads,[])
     const expected=[...new Set(f.chunks.map(chunk=>chunk.sha256))]
@@ -297,15 +330,30 @@ test('a full download disallows a catalog that substitutes a duplicate index or 
   }
 })
 
+test('an absent or oversized catalog falls back to just the selected canonical files',async()=>{
+  for(const giveCatalog of [false,true]){
+    const f=startupChunkFixture([],[[0,1,2]])
+    const progress=[]
+    const runtime=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,{startupDownload:{
+      indices:[0,2],catalog:giveCatalog?f.catalog:undefined,getPack:f.getPack,onProgress:p=>progress.push(p),
+    }})
+    assert.deepEqual(f.packReads,[])
+    assert.deepEqual(f.reads.slice(1).sort(),[f.chunks[0].sha256,f.chunks[2].sha256].sort())
+    const expected=f.ref.index.size+f.chunks[0].size+f.chunks[2].size
+    assert.deepEqual(progress.at(-1),{loadedBytes:expected,totalBytes:expected,persistentBytesRead:0})
+    runtime.runtimeFs.close()
+  }
+})
+
 test('a correctly hashed pack with a wrong slice falls back to verified canonical bytes',async()=>{
-  const f=fullFixture(),life=new AbortController()
+  const f=startupChunkFixture(),life=new AbortController()
   const bad=f.catalog.packs[0]
   const bytes=Buffer.from(f.blobsByPack.get(bad.sha256))
   bytes[bytes.length-1]^=1
   bad.sha256=createHash('sha256').update(bytes).digest('hex')
   f.blobsByPack.set(bad.sha256,bytes)
   const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{
-    fullDownload:{catalog:f.catalog,getPack:f.getPack},
+    startupDownload:{indices:f.indices,catalog:f.catalog,getPack:f.getPack},
   })
   assert.ok(f.packReads.includes(bad.sha256))
   assert.ok(f.reads.includes(f.chunks[bad.chunks.at(-1)].sha256))
@@ -314,14 +362,14 @@ test('a correctly hashed pack with a wrong slice falls back to verified canonica
   life.abort()
 })
 
-test('a second full preparation reads verified packs and index entirely from the persistent cache',async()=>{
-  const f=fullFixture(),disk=new Map()
+test('a second startup preparation reads verified packs and index entirely from the persistent cache',async()=>{
+  const f=startupChunkFixture(),disk=new Map()
   const options={
     blobCache:{
       read:async ref=>disk.get(ref.sha256),
       write:async(ref,data)=>{disk.set(ref.sha256,data.slice())},
     },
-    fullDownload:{catalog:f.catalog,getPack:f.getPack},
+    startupDownload:{indices:f.indices,catalog:f.catalog,getPack:f.getPack},
   }
   const cold=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,options)
   cold.runtimeFs.close()
@@ -330,7 +378,7 @@ test('a second full preparation reads verified packs and index entirely from the
   f.blobsByPack.clear()
   const progress=[]
   const warm=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,{
-    ...options,fullDownload:{...options.fullDownload,onProgress:p=>progress.push({...p})},
+    ...options,startupDownload:{...options.startupDownload,onProgress:p=>progress.push({...p})},
   })
   assert.deepEqual([...f.reads,...f.packReads],[])
   const final=progress.at(-1)
@@ -341,12 +389,12 @@ test('a second full preparation reads verified packs and index entirely from the
   warm.runtimeFs.close()
 })
 
-test('cancelling a full preparation aborts all four active requests and never starts queued packs',async()=>{
-  const f=fullFixture(['abcd','efgh','ijkl'],[[0],[1],[2],[3],[4],[5]])
+test('cancelling startup preparation aborts all four active requests and never starts queued packs',async()=>{
+  const f=startupChunkFixture(['abcd','efgh','ijkl'],[[0],[1],[2],[3],[4],[5]])
   const life=new AbortController(),started=[]
   const four=Promise.withResolvers()
-  const opening=openIndexedRuntime(f.ref,f.get,life.signal,{fullDownload:{
-    catalog:f.catalog,getPack:(_pack,signal)=>{
+  const opening=openIndexedRuntime(f.ref,f.get,life.signal,{startupDownload:{
+    indices:f.indices,catalog:f.catalog,getPack:(_pack,signal)=>{
       started.push(signal)
       if(started.length===4)four.resolve()
       return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
@@ -361,19 +409,19 @@ test('cancelling a full preparation aborts all four active requests and never st
 })
 
 test('an unrecoverable chunk failure cannot publish a partially prepared filesystem',async()=>{
-  const f=fullFixture()
+  const f=startupChunkFixture()
   f.blobs.get(f.chunks[1].sha256)[0]^=1
   await assert.rejects(openIndexedRuntime(f.ref,f.get,new AbortController().signal,{
-    fullDownload:{catalog:f.catalog,getPack:async()=>{throw new Error('Pack unavailable')}},
+    startupDownload:{indices:f.indices,catalog:f.catalog,getPack:async()=>{throw new Error('Pack unavailable')}},
   }),/integrity/)
 })
 
 test('the progress bar moves within a pack and reaches its exact total only after verification',async()=>{
-  const f=fullFixture([],[[0,1,2]]),progress=[]
+  const f=startupChunkFixture([],[[0,1,2]]),progress=[]
   const gate=Promise.withResolvers(),transferred=Promise.withResolvers()
   const unpack=f.catalog.packs[0],half=Math.floor(unpack.size/2),totalBytes=f.ref.index.size+unpack.size
-  const loading=openIndexedRuntime(f.ref,f.get,new AbortController().signal,{fullDownload:{
-    catalog:f.catalog,
+  const loading=openIndexedRuntime(f.ref,f.get,new AbortController().signal,{startupDownload:{
+    indices:f.indices,catalog:f.catalog,
     getPack:async(pack,_signal,onBytes)=>{
       onBytes(half)
       onBytes(pack.size)

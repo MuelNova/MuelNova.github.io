@@ -1,9 +1,10 @@
 import type {CachedBlob, RuntimeBlob, RuntimeBlobCache, RuntimeBlobReader} from './indexedRuntime.ts'
 
 type Pack = {sha256:string; size:number; chunks:number[]}
-export type FullRuntimeCatalog = {version:1; indexSha256:string; packs:Pack[]}
-export type FullDownload = {
-  catalog?:FullRuntimeCatalog
+export type StartupChunkCatalog = {version:1; indexSha256:string; packs:Pack[]}
+export type StartupDownload = {
+  indices:readonly number[]
+  catalog?:StartupChunkCatalog
   getPack?:(pack:Pick<Pack,'sha256'|'size'>, signal:AbortSignal, onBytes?:(received:number)=>void)=>Promise<Uint8Array<ArrayBuffer>>
   onProgress?:(progress:{loadedBytes:number; totalBytes:number; persistentBytesRead:number})=>void
 }
@@ -42,9 +43,9 @@ export async function readVerifiedBlob(
   return {bytes,persistent:false}
 }
 
-// Each pack names the first occurrence of each of its compressed chunks in the image.
+// Each pack references a subset of the compiled startup profile.
 // Individual chunk digests in the verified filesystem index authenticate the boundaries.
-function validPacks(catalog:FullRuntimeCatalog|undefined,indexHash:string,chunks:RuntimeBlob[],unique:Set<number>){
+function validPacks(catalog:StartupChunkCatalog|undefined,indexHash:string,chunks:RuntimeBlob[],unique:Set<number>){
   if(catalog?.version!==1||catalog.indexSha256!==indexHash||!Array.isArray(catalog.packs)||
     !catalog.packs.length||catalog.packs.length>unique.size)return
   const left=new Set(unique),packDigests=new Set<string>()
@@ -63,13 +64,15 @@ function validPacks(catalog:FullRuntimeCatalog|undefined,indexHash:string,chunks
   if(!left.size)return catalog.packs
 }
 
-export async function loadFullRuntime(
-  options:FullDownload, index:RuntimeBlob, chunks:RuntimeBlob[], get:RuntimeBlobReader, cache:RuntimeBlobCache|undefined,
+export async function loadStartupChunks(
+  options:StartupDownload, index:RuntimeBlob, chunks:RuntimeBlob[], get:RuntimeBlobReader, cache:RuntimeBlobCache|undefined,
   signal:AbortSignal, packed:Map<string,Uint8Array<ArrayBuffer>>, persistentBytesRead:number,
 ){
   const seen=new Map<string,RuntimeBlob>(),unique=new Set<number>()
   let totalBytes=index.size
-  for(const [i,chunk] of chunks.entries()){
+  for(const i of options.indices){
+    if(!Number.isSafeInteger(i)||i<0||i>=chunks.length)throw Error('Invalid Pwndbg startup chunk index.')
+    const chunk=chunks[i]
     const previous=seen.get(chunk.sha256)
     if(previous){
       if(previous.size!==chunk.size||previous.rawSize!==chunk.rawSize)throw Error('Inconsistent Pwndbg chunk metadata.')
@@ -77,7 +80,7 @@ export async function loadFullRuntime(
       seen.set(chunk.sha256,chunk);unique.add(i);totalBytes+=chunk.size
     }
   }
-  if(totalBytes>512*1024**2)throw Error('The compressed Pwndbg runtime exceeds the 512 MiB session limit.')
+  if(totalBytes>512*1024**2)throw Error('The compressed Pwndbg startup files exceed the 512 MiB session limit.')
   let loaded=index.size,displayed=loaded
   const inflight=new Map<string,number>()
   function progress(){
@@ -100,7 +103,7 @@ export async function loadFullRuntime(
     progress()
   }
   const getPack=options.getPack
-  async function loadPack(pack:Pack,fetchPack:NonNullable<FullDownload['getPack']>){
+  async function loadPack(pack:Pack,fetchPack:NonNullable<StartupDownload['getPack']>){
     const ref:CachedBlob={sha256:pack.sha256,size:pack.size,rawSize:pack.size,kind:'pack'}
     const read:RuntimeBlobReader=(_,abort)=>fetchPack(pack,abort,received=>{
       if(signal.aborted||!Number.isFinite(received))return
