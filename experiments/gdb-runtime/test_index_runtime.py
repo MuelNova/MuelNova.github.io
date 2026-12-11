@@ -6,10 +6,21 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from index_runtime import build_index
+from index_runtime import build_index, store_blob
 
 
 class RuntimeIndex(unittest.TestCase):
+    def test_rebuilding_repairs_a_corrupt_blob_at_its_expected_name(self):
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            raw = b'sample data'
+            ref = store_blob(directory, raw, 4)
+            blob = directory / (ref['sha256'] + '.gz.bin')
+            original = blob.read_bytes()
+            blob.write_bytes(bytes(len(original)))
+            self.assertEqual(store_blob(directory, raw, 4), ref)
+            self.assertEqual(blob.read_bytes(), original)
+
     def test_pack_and_reconstruct(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

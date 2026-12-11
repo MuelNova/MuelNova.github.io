@@ -31,6 +31,7 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
   async function bundle(){
     // The resident page needs only its ELF and source. Fetch the filesystem
     // reader alongside the manifest when a debugger is requested.
+    report?.({stage:'assets',detail:'Loading the Pwndbg manifest'})
     const [m, {openIndexedRuntime}]=await Promise.all([
       get('gdb-runtime/manifest.json').then(response=>response.json() as Promise<Manifest>),
       import('./indexedRuntime.ts'),

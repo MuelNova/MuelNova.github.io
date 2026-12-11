@@ -8,19 +8,26 @@ Vite 生成 `dist/`，Cloudflare Workers Static Assets 提供页面和下载文�
 
 ```sh
 npm ci
-npm run setup:pwndbg
 npm run build:release
 cd worker
 npx wrangler deploy
 ```
 
-Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。普通访问先显示静态首页，再在支持 JSPI 的环境中启动标签页自己的 Linux 和 `/var/www/zm.md`。Pwndbg 运行时由 `setup:pwndbg` 单独生成。`build:release` 先构建站点，再运行串行的 `test:linux:required`。发布检查会在 Linux 中运行随站点分发的 `public/lab/zm.md`，核对首次绘制的 24 次分段更新和重绘前后的两帧。它也会测试首页 Pwndbg、`/debug` 和 `/remix` 的客体功能。
+Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。普通访问先显示静态首页，再在支持 JSPI 的环境中启动标签页自己的 Linux 和 `/var/www/zm.md`。Vite 在生产构建开始时校验 Pwndbg 运行时，缺失时从锁定的官方版本生成。构建结束前还会校验 `dist/lab/gdb-runtime/` 中的清单和引用的资源。`build:release` 先构建站点，再运行串行的 `test:linux:required`。发布检查会在 Linux 中运行随站点分发的 `public/lab/zm.md`，核对首次绘制的 24 次分段更新和重绘前后的两帧。它也会测试首页 Pwndbg、`/debug` 和 `/remix` 的客体功能。
 
 ### Workers Builds
 
 仅在受信任的生产分支构建中，把原密钥（64 个十六进制字符）设为 **Build secret** `ZM_STAR_KEY`。不要用 `VITE_` 前缀、Worker 运行时密钥或把它提供给外部 PR 的构建。设置了 `CI` 时加解密工具不读本地密钥文件。
 
 `npm run build:release` 依次校验加密资源、构建站点、核对 `dist/assets/` 中的 JS 是否包含预期数据且没有明文密钥，再运行 Linux 集成检查。任一步失败均停止发布。没有密钥时，`npm run build` 可复用已有 ELF 做普通预览，不要用它替代生产构建。
+
+从仓库根目录构建。Build command 填 `npm run build:release`，Deploy command 填 `npx wrangler deploy --config worker/wrangler.toml`。根目录的 `.node-version` 声明构建和 Linux 测试使用的 Node 版本。单独运行 `npm run build` 也会准备发布所需的 Pwndbg 文件。
+
+部署完成后，请求 `/lab/gdb-runtime/manifest.json` 并检查返回的 JSON。静态资产缺失时 SPA 可能返回 HTTP 200 和首页 HTML。下面的命令会检查实际响应内容。
+
+```sh
+curl -fsS https://zm.md/lab/gdb-runtime/manifest.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["indexed"]["index"]["sha256"])'
+```
 
 ### 新旧运行时的发布
 

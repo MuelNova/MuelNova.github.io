@@ -22,3 +22,13 @@ test('hosted attach keeps the resident SDK, source and executable without anothe
   assert.equal(assets.sdk,resident.sdk)
   assert.deepEqual(calls,['/lab/gdb-runtime/manifest.json','/lab/gdb-runtime/part-000.bin'])
 })
+
+test('a missing hosted manifest reports the failed asset step', async t => {
+  const updates = []
+  const resident = {sdk: {}, source: '', elf: new Uint8Array()}
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response('<html></html>', {headers: {'Content-Type': 'text/html'}}))
+  await assert.rejects(loadGdbAssets(new AbortController().signal, update => updates.push(update), resident),
+    /Pwndbg is missing from this build/)
+  assert.deepEqual(updates.at(-1), {stage: 'assets', detail: 'Loading the Pwndbg manifest'})
+})

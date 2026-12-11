@@ -15,7 +15,6 @@ Use Node 26 with JSPI for the release checks. Run these commands from the reposi
 ```sh
 npm ci
 python3 experiments/debug-recording/verify.py
-npm run setup:pwndbg
 npm run build:release
 ```
 

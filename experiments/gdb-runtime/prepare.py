@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import zlib
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from index_runtime import build_index
@@ -47,6 +48,14 @@ class ReleaseAsset:
     sha256: str
     size: int = None
     asset_id: int = None
+
+
+# GitHub release asset metadata locked for unattended builds.
+PINNED_ASSET = ReleaseAsset(
+    f'pwndbg_{TAG}_arm64-portable.tar.xz',
+    'e9be66991de166f6f48b7a63ebb7d43092891c9a65f3a62e436957e7a85002b3',
+    106196048, 686260728,
+)
 
 
 def parse_asset(metadata):
@@ -246,14 +255,104 @@ def split_payload(overlay,output):
             parts.append(dict(file=filename,size=len(chunk),sha256=hashlib.sha256(chunk).hexdigest()))
     return total.hexdigest(),parts
 
+def read_index_blob(directory, ref, limit):
+    digest = ref['sha256']
+    if (not re.fullmatch('[0-9a-f]{64}', digest) or not 0 < ref['size'] <= limit + 65536
+            or not 0 < ref['rawSize'] <= limit):
+        raise ValueError('Invalid Pwndbg index descriptor')
+    path = directory / (digest + '.gz.bin')
+    if path.stat().st_size != ref['size']:
+        raise ValueError(f'Incorrect size for {path.name}')
+    packed = path.read_bytes()
+    if hashlib.sha256(packed).hexdigest() != digest:
+        raise ValueError(f'Incorrect digest for {path.name}')
+    return packed
+
+
+def validate_prepared(folder, published=False):
+    manifest = json.loads((folder/'manifest.json').read_bytes())
+    source = release_url(PINNED_ASSET.name)
+    if (manifest['version'] != 1 or manifest['release'] != TAG or manifest['source'] != source
+            or manifest['sourceSha256'] != PINNED_ASSET.sha256 or manifest['launcher'] != '/usr/bin/zm-pwndbg'):
+        raise ValueError('Unexpected Pwndbg release in manifest.json')
+    notices = (folder/'SOURCE.txt').read_text().splitlines()
+    if source not in notices or f'Upstream SHA-256 {PINNED_ASSET.sha256}' not in notices:
+        raise ValueError('Pwndbg source notice does not match the release')
+
+    parts = manifest['parts']
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 128:
+        raise ValueError('Invalid Pwndbg archive parts')
+    archive_hash, size = hashlib.sha256(), 0
+    for i, ref in enumerate(parts):
+        path = folder / f'part-{i:03}.bin'
+        if path.name != ref['file'] or not 0 < ref['size'] <= PART or path.stat().st_size != ref['size']:
+            raise ValueError(f'Invalid Pwndbg archive part {path.name}')
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != ref['sha256']:
+            raise ValueError(f'Incorrect digest for {path.name}')
+        archive_hash.update(data)
+        size += len(data)
+    if size != manifest['size'] or archive_hash.hexdigest() != manifest['sha256']:
+        raise ValueError('Pwndbg archive parts do not match the manifest')
+    if not published:
+        overlay_hash = hashlib.sha256()
+        with (folder/'root.tar.gz').open('rb') as overlay:
+            for block in iter(lambda: overlay.read(BLOCK), b''):
+                overlay_hash.update(block)
+        if overlay_hash.digest() != archive_hash.digest():
+            raise ValueError('Local Pwndbg overlay does not match the archive parts')
+
+    indexed = manifest['indexed']
+    if indexed['version'] != 1:
+        raise ValueError('Unsupported Pwndbg index format')
+    directory = folder/'indexed'
+    ref = indexed['index']
+    packed = read_index_blob(directory, ref, 48 * BLOCK)
+    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
+        raw = stream.read(ref['rawSize'] + 1)
+    if len(raw) != ref['rawSize']:
+        raise ValueError('Incorrect Pwndbg index length')
+    index = json.loads(raw)
+    chunks, chunk_size, total = index['chunks'], index['chunkSize'], index['total']
+    if (index['version'] != 1 or not 0 < chunk_size <= 4 * BLOCK or total <= 0
+            or not isinstance(chunks, list) or len(chunks) != (total + chunk_size - 1) // chunk_size
+            or '/bin/pwndbg' not in index['entries'] or not index['interp'].startswith('/opt/pwndbg/')
+            or index['interp'][len('/opt/pwndbg'):] not in index['entries']):
+        raise ValueError('Invalid Pwndbg filesystem index')
+    for i, chunk in enumerate(chunks):
+        if chunk['rawSize'] != min(chunk_size, total - i * chunk_size):
+            raise ValueError('Incorrect Pwndbg chunk length')
+        read_index_blob(directory, chunk, 4 * BLOCK)
+
+
+CACHE_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError, zlib.error)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive',nargs='?',type=Path,help='Use this exact local upstream archive')
     p.add_argument('--sha256',help='Official SHA-256 from the release page, for offline preparation')
     p.add_argument('--metadata',type=Path,help='Official GitHub release JSON, for offline preparation')
     p.add_argument('--output',type=Path,default=ROOT/'public/lab/gdb-runtime')
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument('--if-needed',action='store_true',help='Reuse a verified local runtime or prepare the pinned release')
+    mode.add_argument('--check-published',action='store_true',help='Verify the published files without rebuilding')
     args=p.parse_args()
-    if args.sha256:
+    out=args.output.resolve()
+    if args.if_needed or args.check_published:
+        if args.archive or args.metadata or args.sha256:
+            p.error('Automatic and verification modes use the pinned release')
+        try:
+            validate_prepared(out, published=args.check_published)
+        except CACHE_ERRORS as error:
+            if args.check_published:
+                raise ValueError(f'Incomplete published Pwndbg runtime: {error}') from error
+            print(f'Preparing the pinned Pwndbg runtime ({error}).',flush=True)
+        else:
+            print(f'Pwndbg {TAG} runtime verified.',flush=True)
+            return
+        asset=PINNED_ASSET
+    elif args.sha256:
         if not args.archive:p.error('--sha256 must be used with the local release archive')
         name=args.archive.name
         if not matches(name):p.error('Expected a Linux ARM64 Pwndbg/GDB portable release archive for '+TAG)
@@ -274,7 +373,7 @@ def main():
     name,expected=asset.name,asset.sha256
     url=release_url(name)
     file=acquire(asset, args.archive)
-    out=args.output.resolve();out.mkdir(parents=True,exist_ok=True)
+    out.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='zm-pwndbg-pack-') as td:
         work=Path(td)
         print('Building the page debugger package …',flush=True)

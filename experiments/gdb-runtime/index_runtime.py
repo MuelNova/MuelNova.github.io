@@ -27,7 +27,7 @@ def store_blob(output, raw, level):
     body = gzip.compress(raw, compresslevel=level, mtime=0)
     sha = hashlib.sha256(body).hexdigest()
     path = output / (sha + ".gz.bin")
-    if not path.exists():
+    if not path.is_file() or path.stat().st_size != len(body) or path.read_bytes() != body:
         temporary = tempfile.NamedTemporaryFile(dir=output, delete=False)
         try:
             with temporary as f:
