@@ -373,15 +373,13 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "      (muir / Miao Zhao · ミュエル・ノヴァ)\n"
         "\n"
         "  \033[1mSYNOPSIS\033[0m\n"
-        "      \033[38;5;87mcurl zm.md\033[0m              Read the CV in your terminal\n"
-        "      \033[38;5;87mcurl zm.md/cv.md\033[0m        Read the Markdown version\n"
-        "      \033[38;5;87mcurl -L zm.md/pdf\033[0m       Download the PDF\n"
-        "      \033[4mhttps://zm.md\033[0m           Open the homepage in a browser\n"
+        "      \033[38;5;87mcurl zm.md\033[0m\n"
+        "      \033[38;5;87mcurl zm.md/cv.md\033[0m\n"
+        "      \033[38;5;87mcurl -L zm.md/pdf\033[0m\n"
         "\n"
         "  \033[1mDESCRIPTION\033[0m\n"
         "      · Algorithm engineer at miHoYo, working on post-training.\n"
-        "      · As a reinforcement learning intern on the Kimi team at Moonshot AI (May–Oct 2026), I rebuilt the pipeline that generated roughly 10,000 CTF tasks.\n"
-        "      · At PKU Changsha Institute, I measured endpoint detection overhead at five workload levels and seven CPU limits.\n"
+        "      · Reinforcement learning intern, Moonshot AI (May–Oct 2026). Contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.\n"
         "      · Security research with vul337 (THU) and CCLab (PKU).\n"
         "      · M.S. in computer science in progress at Peking University. B.S. in cybersecurity from BUPT.\n"
         "      · CTF with 天枢Dubhe and PKUCC. First in the university division at Real World CTF in 2024.\n"
@@ -431,12 +429,11 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "| --- | --- | --- |\n"
         "| Present | Algorithm engineer, post-training | miHoYo |\n"
         "| May–Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |\n"
-        "| May–Jul 2025 | Endpoint detection benchmarking | PKU Changsha Institute |\n"
         "| Feb 2024–present | Research intern | vul337, Tsinghua University |\n"
         "| Sep 2025–present | M.S. in computer science | Peking University |\n"
         "| Sep 2021–Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |\n"
         "\n"
-        "At Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.\n"
+        "At Moonshot AI, I contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.\n"
         "\n"
         "First in the university division at Real World CTF in 2024.\n"
         "\n"
@@ -637,7 +634,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
     },
     .about = {
         "I'm Nova (Miao Zhao). I work on post-training at miHoYo while doing a master's in computer science at Peking University. At Tsinghua, I use Intel PT to compare Windows kernel traces.",
-        "I spent four years solving pwn challenges with 天枢Dubhe, my CTF team at BUPT. Later, as a reinforcement learning intern on the Kimi team at Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.",
+        "I spent four years solving pwn challenges with 天枢Dubhe, my CTF team at BUPT. At Moonshot AI, I worked on cybersecurity post-training and evaluation for Kimi K3.1 Pro.",
         "I wrote a chat mod for co-op runs of Slay the Spire 2 and a raid simulator for FFXIV. I've also made a GlazeWM taskbar and an Obsidian template for bullet journaling. I still watch too much anime for a supposedly retired fan.",
     },
     .facts = {

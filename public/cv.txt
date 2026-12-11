@@ -13,15 +13,13 @@
       (muir / Miao Zhao · ミュエル・ノヴァ)
 
   [1mSYNOPSIS[0m
-      [38;5;87mcurl zm.md[0m              Read the CV in your terminal
-      [38;5;87mcurl zm.md/cv.md[0m        Read the Markdown version
-      [38;5;87mcurl -L zm.md/pdf[0m       Download the PDF
-      [4mhttps://zm.md[0m           Open the homepage in a browser
+      [38;5;87mcurl zm.md[0m
+      [38;5;87mcurl zm.md/cv.md[0m
+      [38;5;87mcurl -L zm.md/pdf[0m
 
   [1mDESCRIPTION[0m
       · Algorithm engineer at miHoYo, working on post-training.
-      · As a reinforcement learning intern on the Kimi team at Moonshot AI (May–Oct 2026), I rebuilt the pipeline that generated roughly 10,000 CTF tasks.
-      · At PKU Changsha Institute, I measured endpoint detection overhead at five workload levels and seven CPU limits.
+      · Reinforcement learning intern, Moonshot AI (May–Oct 2026). Contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.
       · Security research with vul337 (THU) and CCLab (PKU).
       · M.S. in computer science in progress at Peking University. B.S. in cybersecurity from BUPT.
       · CTF with 天枢Dubhe and PKUCC. First in the university division at Real World CTF in 2024.

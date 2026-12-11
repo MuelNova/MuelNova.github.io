@@ -11,12 +11,11 @@
 | --- | --- | --- |
 | Present | Algorithm engineer, post-training | miHoYo |
 | May–Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |
-| May–Jul 2025 | Endpoint detection benchmarking | PKU Changsha Institute |
 | Feb 2024–present | Research intern | vul337, Tsinghua University |
 | Sep 2025–present | M.S. in computer science | Peking University |
 | Sep 2021–Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |
 
-At Moonshot AI, I rebuilt the pipeline that generated roughly 10,000 CTF tasks.
+At Moonshot AI, I contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.
 
 First in the university division at Real World CTF in 2024.
 

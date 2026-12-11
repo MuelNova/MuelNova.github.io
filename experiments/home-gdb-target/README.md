@@ -94,7 +94,7 @@ continue
 
 ## Rebuild and verify
 
-Use Node 26, Python 3 and Clang 21 with an AArch64 backend. Run from the project root.
+Ordinary previews reuse the checked-in ELF and do not require Clang. To change native inputs, use the [author key](../../README.md#加密资源), Node 26, Python 3 and Clang 21 with an AArch64 backend. Commit the regenerated ELF and build receipt together. Run from the project root.
 
 ```sh
 python3 experiments/home-gdb-target/build.py
@@ -104,6 +104,6 @@ node experiments/home-gdb-target/check.mjs
 ZM_TEST_SITE_FILES=1 node --test tests/native-page.test.mjs
 ```
 
-Clang compiles `zm.c` and [frame.c](./frame.c) from the working tree. The latter uses the [state declaration](./frame-state.h) and data from [frame.stars](./frame.stars). The final link installs the public C initializer into the live `page` global. The generator refreshes the marked initializer at the bottom of `zm.c` from the website's content modules, CSS palette, and both CV files, and refreshes its extended field declarations from the shared layout. Oversized strings and an unexpected project count fail the build. The check rebuilds into memory and compares the source defaults and entire ELF against the checked-in files. Use the same Clang version for the byte-for-byte ELF check. On macOS, `dwarfdump --verify` can replace `llvm-dwarfdump --verify`.
+Clang compiles `zm.c` and [frame.c](./frame.c) from the working tree. The latter uses the [state declaration](./frame-state.h) and data from [frame.stars](./frame.stars). The final link installs the public C initializer into the live `page` global. The generator refreshes the marked initializer at the bottom of `zm.c` from the website's content modules, CSS palette, and shared CV renderers, and refreshes its extended field declarations from the shared layout. Oversized strings and an unexpected project count fail the build. The check rebuilds into memory and compares the source defaults and entire ELF against the checked-in files. Use the same Clang version for the byte-for-byte ELF check. On macOS, `dwarfdump --verify` can replace `llvm-dwarfdump --verify`.
 
-The Node probe starts one small Linux VM, exercises the production display device, and checks all 24 first-draw packets. It compares every byte of both the initial frame and a redraw with the ELF’s initialized `page`, checks the title, CV and projects, and exits through the FIFO. The second probe checks a full 32-byte title without a NUL and verifies session cleanup. Both run without Pwndbg. The separate GDB integration suite covers ptrace and the pause signal.
+The Node probe starts one small Linux VM, exercises the production display device, and checks all 24 first-draw packets. It compares every byte of both the initial frame and a redraw with the ELF’s initialized `page`, checks the title, CV and projects, and exits through the FIFO. The second probe checks a full 32-byte title without a NUL. Both run without Pwndbg. The separate GDB integration suite covers ptrace and the pause signal.

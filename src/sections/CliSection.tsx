@@ -18,6 +18,11 @@ import cvMdRaw from "../../public/cv.md?raw";
 
 type CmdId = (typeof cliCmds)[number]["id"];
 
+// The single-file exporters supply the PDF and its size at build time.
+declare const __ZM_PREVIEW_CV_PDF__: { href: string; bytes: number };
+const embeddedPdf = typeof __ZM_PREVIEW_CV_PDF__ === "undefined" ? undefined : __ZM_PREVIEW_CV_PDF__;
+const pdfHref = embeddedPdf?.href ?? "/cv.pdf";
+
 const TXT_LINES = parseAnsiLines(cvTxtRaw);
 const MD_LINES = cvMdRaw.replace(/\n$/, "").split("\n");
 
@@ -55,12 +60,14 @@ const hasArt = (segs: AnsiSeg[]) => segs.some((s) => /[\u2500-\u259F]/.test(s.te
 export default function CliSection({site}: {site?:SiteFrame|null}) {
   const headings=site?.sectionTitles??sectionTitles, navReady=hasPaint(useSitePaint(),"navigation")
   const txt=site?.cvText,md=site?.cvMarkdown
+  const rawText = txt ?? (embeddedPdf ? cvTxtRaw : undefined);
+  const rawHref = rawText === undefined ? profile.cvTxt : "data:text/plain;charset=utf-8," + encodeURIComponent(rawText);
   const txtLines=useMemo(()=>txt===undefined?TXT_LINES:parseAnsiLines(txt),[txt])
   const mdLines=useMemo(()=>md===undefined?MD_LINES:md.replace(/\n$/,"").split("\n"),[md])
   const { launch, editable } = useRemix();
   const [active, setActive] = useState<CmdId>("txt");
   const [copied, setCopied] = useState(false);
-  const [pdfBytes, setPdfBytes] = useState<number | null>(null);
+  const [pdfBytes, setPdfBytes] = useState<number | null>(embeddedPdf?.bytes ?? null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const copyTimer = useRef<number | undefined>(undefined);
 
@@ -70,7 +77,7 @@ export default function CliSection({site}: {site?:SiteFrame|null}) {
   // content-length 现场取（dev 由 vite 伺服，生产由 CF Assets 伺服）
   useEffect(() => {
     if(active!=="pdf" || pdfBytes!==null)return;
-    fetch("/cv.pdf", { method: "HEAD" })
+    fetch(pdfHref, { method: "HEAD" })
       .then((r) => {
         const n = Number(r.headers.get("content-length"));
         if (r.ok && Number.isFinite(n) && n > 0) setPdfBytes(n);
@@ -121,7 +128,7 @@ export default function CliSection({site}: {site?:SiteFrame|null}) {
           <div className="flex flex-wrap items-center gap-2">
             {editable && <button type="button" className="term-copy" onClick={() => launch()}>Edit this page</button>}
             <a
-              href={site?"data:text/plain;charset=utf-8,"+encodeURIComponent(site.cvText):profile.cvTxt} download={site?"cv.txt":undefined}
+              href={rawHref} download={rawText === undefined ? undefined : "cv.txt"}
               type="text/plain"
               className="transition hover:underline"
               style={{ color: "var(--t3)" }}
@@ -231,7 +238,7 @@ export default function CliSection({site}: {site?:SiteFrame|null}) {
                 )}
               </pre>
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <a href="/cv.pdf" download="cv.pdf" className="term-copy" style={{ textDecoration: "none" }}>
+                <a href={pdfHref} download="cv.pdf" className="term-copy" style={{ textDecoration: "none" }}>
                   ↓ cv.pdf
                 </a>
                 <span className="doc-key"># Download the PDF: curl -L zm.md/pdf -o cv.pdf</span>

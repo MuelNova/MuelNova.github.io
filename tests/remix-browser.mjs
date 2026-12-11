@@ -89,10 +89,33 @@ function noPrompt(page) {
   assert.equal(page.get('.remix-outage, .rx-outage'), null)
 }
 
+async function checkOfflineCv(page) {
+  async function checkDownload(name, type) {
+    const link = page.get(`#cv a[download="${name}"]`)
+    assert.ok(link, `Missing ${name} download`)
+    assert.equal(new URL(link.href).protocol, 'data:', `${name} must be embedded`)
+    const [response, expected] = await Promise.all([fetch(link.href), readFile(path.join(root, 'public', name))])
+    assert.equal(response.headers.get('content-type').split(';')[0], type)
+    assert.ok(Buffer.from(await response.arrayBuffer()).equals(expected), `Stale ${name} download`)
+    return expected.length
+  }
+
+  await page.until(() => page.get('#cv-tab-pdf'))
+  assert.ok(page.get('[data-site-source="static"] #cv'), 'CV downloads must work before the guest starts')
+  await checkDownload('cv.txt', 'text/plain')
+  page.get('#cv-tab-pdf').click()
+  await page.until(() => page.get('#cv a[download="cv.pdf"]'))
+  const bytes = await checkDownload('cv.pdf', 'application/pdf')
+  const headers = page.get('#cv-panel pre').textContent
+  assert.equal(headers.match(/content-length:\s*(\d+)/i)?.[1], String(bytes))
+  assert.deepEqual(page.requests, [], 'Offline CV downloads must not contact the network')
+}
+
 async function editorFlow() {
   const page = createPage()
   const { w, get, click, until, input, requests, downloads } = page
   try {
+    await checkOfflineCv(page)
     await openEditor(page)
     await click('Linux', byPanel)
     await until(() => get('[data-rx-terminal]').textContent.includes('离线'))

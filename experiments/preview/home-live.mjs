@@ -5,6 +5,7 @@ import {mkdir,readFile,rename,rm,stat} from 'node:fs/promises'
 import {createWriteStream} from 'node:fs'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
+import {embeddedCvDefine} from './cv-assets.mjs'
 import {skyDefine} from '../../scripts/starlight.ts'
 import {collectEmbeddedBlobs,encodeEmbeddedFile} from './embedded-assets.mjs'
 import path from 'node:path'
@@ -40,9 +41,9 @@ if(!external){
   } catch(e) {if(e.code==='ENOENT')throw Error('Prepare the Pwndbg runtime or use --external-runtime. Missing: '+e.path);throw e}
 }
 const target={executable:'zm.md',source:'zm.c',initialStop:'attach',restartStop:'_start'}
-const [pkg,installed,kernel,elf,guestSource,pdf,txt,favicon,...licenses]=await Promise.all([
+const [pkg,installed,kernel,elf,guestSource,pdf,favicon,...licenses]=await Promise.all([
   read('package.json'),readFile(path.join(pkgDir,'package.json')),readFile(req.resolve('unkernel/unkernel.wasm')),
-  ...['public/lab/'+target.executable,'public/lab/'+target.source,'public/cv.pdf','public/cv.txt','public/favicon.svg'].map(read),
+  ...['public/lab/'+target.executable,'public/lab/'+target.source,'public/cv.pdf','public/favicon.svg'].map(read),
   ...['LICENSE','LICENSE-MIT','THIRD-PARTY.md'].map(n=>readFile(path.join(pkgDir,n),'utf8')),
 ])
 if(JSON.parse(pkg).dependencies.unkernel!==JSON.parse(installed).version)throw Error('Unexpected unkernel version')
@@ -59,7 +60,7 @@ const {outputFiles}=await build({
     createRoot(document.getElementById('root')).render(<MemoryRouter><MotionProvider><Home/></MotionProvider></MemoryRouter>)
   `},
   alias:{'@':src},jsx:'automatic',platform:'browser',format:'iife',target:'es2022',bundle:true,minify:true,write:false,outdir:'bundle',
-  define:{'process.env.NODE_ENV':'"production"','import.meta.url':'document.baseURI',...skyDefine()},
+  define:{'process.env.NODE_ENV':'"production"','import.meta.url':'document.baseURI',...embeddedCvDefine(pdf),...skyDefine()},
   plugins:[{name:'local-resources',setup(b){
     b.onResolve({filter:/\?raw$/},a=>({path:path.resolve(a.resolveDir,a.path.slice(0,-4)),namespace:'raw'}))
     b.onLoad({filter:/.*/,namespace:'raw'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}))
@@ -90,11 +91,6 @@ const {outputFiles}=await build({
         return archive
       })
     `}
-    })
-    b.onLoad({filter:/\/src\/sections\/CliSection\.tsx$/},async a=>{
-      const source=(await readFile(a.path,'utf8')).replace('fetch("/cv.pdf", { method: "HEAD" })',`Promise.resolve({ok:true,headers:new Headers({'content-length':'${pdf.length}'})})`)
-        .replace('href="/cv.pdf"','href='+JSON.stringify(data('application/pdf',pdf))).replace('href={profile.cvTxt}','download="cv.txt" href='+JSON.stringify(data('text/plain',txt)))
-      return {contents:source,loader:'tsx',resolveDir:path.dirname(a.path)}
     })
   }}],
 })

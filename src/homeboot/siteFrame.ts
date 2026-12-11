@@ -1,5 +1,4 @@
 // Public/lab/zm.c and this decoder share the byte layout in siteLayout.
-// The independent home-boot teaching target still uses its own 36-byte frame.
 import {siteStringReader} from './siteString.ts'
 import type {Project} from '../data/content.ts'
 import {publicPageBytes,siteFields,siteFieldRange,siteLayout,sectionKeys,type SiteLayout} from './siteLayout.ts'

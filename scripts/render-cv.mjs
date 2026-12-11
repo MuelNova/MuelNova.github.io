@@ -40,18 +40,12 @@ const environment = [
   ["OS", skills[2].items.slice(0, 2)], ["WEB", skills[3].items],
 ];
 const seeAlso = "curl(1), wget(1), zm.md(1)";
-const synopsis = [
-  [cliCmds[0].cmd, "Read the CV in your terminal"],
-  [cliCmds[1].cmd, "Read the Markdown version"],
-  [`curl -L ${host}/pdf`, "Download the PDF"],
-];
-const homeUrl = `https://${host}`;
+const synopsis = [cliCmds[0].cmd, cliCmds[1].cmd, `curl -L ${host}/pdf`];
 
 export function pdfModel() {
   return {command, year: cv.year, author: profile.name, sections: [
     section("NAME", [text(cv.nameLine), text(nameLine)]),
-    section("SYNOPSIS", [...synopsis.map(([cmd, note]) => text(cmd.padEnd(24) + note)),
-      text(homeUrl.padEnd(24) + "Open the homepage in a browser")]),
+    section("SYNOPSIS", synopsis.map(text)),
     section("DESCRIPTION", cv.description.map(value => ({text: value, kind: "item"}))),
     section("PROJECTS", projects.map(p => row(p.name + stars(p), p.cvDesc ?? p.desc))),
     section("SIDE QUESTS", side.map(p => row(p.name, p.cvDesc ?? p.desc))),
@@ -81,8 +75,7 @@ export function renderText() {
     return label + " ".repeat(Math.max(2, width - label.length)) + (p.cvDesc ?? p.desc);
   });
   append("NAME", [cv.nameLine, nameLine]);
-  append("SYNOPSIS", [...synopsis.map(([cmd, note]) => cyan(cmd) + " ".repeat(Math.max(2, 24 - cmd.length)) + note),
-    underline(homeUrl) + " ".repeat(24 - homeUrl.length) + "Open the homepage in a browser"]);
+  append("SYNOPSIS", synopsis.map(cyan));
   append("DESCRIPTION", cv.description.map(value => "· " + value));
   append("PROJECTS", projectsAt(projects, 23));
   append("SIDE QUESTS", projectsAt(side, 16));

@@ -93,7 +93,7 @@ npm run dev
 
 | 用途 | 命令和产物 |
 | --- | --- |
-| 单文件离线截图 | 准备 Pwndbg 后运行 `npm run preview:home`，直接打开 `dist/home-live.html`。内核和所有压缩块都在这个文件里。 |
+| 完整离线首页 | 准备 Pwndbg 后运行 `npm run preview:home`，直接打开 `dist/home-live.html`。内核和所有压缩块都在这个文件里。 |
 | 较小的启动文件 | `npm run preview:pwndbg` 生成 `dist/pwndbg-launcher.html`。本地 Linux ARM64 Pwndbg portable 归档在首次启动调试器时选择。 |
 | 重建或核对首页 ELF | `python3 experiments/home-gdb-target/build.py`，用 `--check` 核对源数据和二进制。需要支持 AArch64 的 Clang。 |
 | 只测常驻进程 | `node experiments/home-gdb-target/check.mjs`。不加载 GDB，检查两次真实输出以及正常退出。 |
@@ -115,3 +115,17 @@ npm run dev
 - `/debug` 是独立的 ELF 名片演示。Linux 执行 `./nova`，初始停在输出 154 字节名片的 `write` 之前。点 **Step** 可以观察寄存器和标准输出。该入口没有集成 GDB/Pwndbg。旧入口的离线回放可用 `npm run preview:debug` 生成，见[调试记录说明](./experiments/debug-recording/README.md)。
 - `/lab#elf` 和 `/lab#meteor` 分别打开 ELF 检查器和流星实验。
 - `/remix` 提供个人副本编辑器，也可以从 CV 区的 **Edit this page** 打开。分享链接包含已应用的编辑记录。
+
+## experiments 目录
+
+浏览器端代码在 `src/`。例如，`src/homeboot/` 启动客体并接收画面，`experiments/home-gdb-target/` 把 C 源码编成浏览器加载的 `public/lab/zm.md`。其余目录按功能存放客体程序、打包工具和离线导出脚本。
+
+| 要维护的功能 | 源码位置 |
+| --- | --- |
+| 首页 Linux 进程和绘制逻辑 | [home-gdb-target](./experiments/home-gdb-target/README.md) |
+| 浏览器 Linux SDK 和内核打包 | [runtime](./experiments/runtime/README.md) |
+| Pwndbg 安装包、索引和启动耗时测量 | [gdb-runtime](./experiments/gdb-runtime/) |
+| `/debug` 和 `/lab#elf` 的 ELF 名片、实时观察器和离线回放 | [nova](./experiments/nova/) 和 [debug-recording](./experiments/debug-recording/README.md) |
+| `/lab#meteor` 的流星程序 | [meteor](./experiments/meteor/README.md) |
+| `/remix` 的客体 HTTP 服务 | [card-httpd](./experiments/card-httpd/README.md) |
+| 单文件 HTML 导出 | [preview](./experiments/preview/) |

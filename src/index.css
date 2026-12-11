@@ -289,13 +289,9 @@ html[data-motion="on"] .anim-glow {
   font: 500 .8rem var(--font-mono, monospace);
 }
 .sky-lab-link:hover, .sky-lab-link:focus-visible { border-color: var(--cyan); color: white; }
-.sky-lab-link > span:first-child { color: var(--cyan); }
 @media (max-width: 620px) {
   .sky-lab-link { bottom: 5rem; right: 50%; transform: translateX(50%); white-space: nowrap; }
 }
-.elf-lab-link { color: var(--t1); margin-right: .5em; }
-.elf-lab-link span { color: var(--accent); font-size: .85em; }
-.elf-lab-link:hover { text-decoration: underline; }
 html:has(.kl-page):not([data-paging]) { scroll-snap-type: none; }
 /* 吸附常驻（与 motion 无关），JS 磁吸接管时（html[data-paging]）才关闭原生 snap：
    · motion=on 且桌面端：useDeckPaging 磁吸（滑动跟手，停稳后短补间）

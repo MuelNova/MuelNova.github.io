@@ -7,6 +7,7 @@ import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {runInNewContext} from 'node:vm'
 import { fileURLToPath } from 'node:url'
+import { embeddedCvDefine } from './cv-assets.mjs'
 import { embeddedDebugData } from './debug-assets.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -19,7 +20,7 @@ const esbuild = req('esbuild')
 const output = path.resolve(process.argv[2] || path.join(root, 'dist/remix-preview.html'))
 const src = path.join(root, 'src')
 const read = file => readFile(path.join(root, file))
-const [elf, trace, pdf, txt, favicon] = await Promise.all(['public/lab/nova','public/lab/nova-trace.json','public/cv.pdf','public/cv.txt','public/favicon.svg'].map(read))
+const [elf, trace, pdf, favicon] = await Promise.all(['public/lab/nova','public/lab/nova-trace.json','public/cv.pdf','public/favicon.svg'].map(read))
 const dataUrl = (mime, file) => 'data:' + mime + ';base64,' + file.toString('base64')
 
 async function cssFor(source) {
@@ -63,7 +64,7 @@ const {outputFiles} = await esbuild.build({
     createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[/^#(meteor|elf)$/.test(location.hash) ? "/lab"+location.hash : "/remix"+location.hash]}><App/></MemoryRouter>);`},
   alias:{'@':src},nodePaths:[modules],jsx:'automatic',platform:'browser',format:'iife',
   target:'es2022',bundle:true,minify:true,write:false,outdir:'bundle',legalComments:'eof',
-  define:{'process.env.NODE_ENV':'"production"'},
+  define:{'process.env.NODE_ENV':'"production"',...embeddedCvDefine(pdf)},
   plugins:[{name:'portable-assets',setup(build){
     build.onResolve({filter:/\?raw$/}, args=>({path:path.resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'text-file'}))
     build.onLoad({filter:/.*/,namespace:'text-file'}, async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))
@@ -84,13 +85,6 @@ const {outputFiles} = await esbuild.build({
         return ()=>{try{let u=new URL(window.location.href);u.hash=prior;history.replaceState(null,'',u.href)}catch{}};
       },[loc.hash]);return <KernelLab embedded={embedded}/>;}`}))
     build.onLoad({filter:/\/src\/pages\/KernelLab\.tsx$/},async args=>({loader:'tsx',resolveDir:path.dirname(args.path),contents:(await readFile(args.path,'utf8')).replace('<a href="https://zm.md/" className="kl-home"><Icon name="arrow" />访问 zm.md</a>','<Link to="/" className="kl-home"><Icon name="arrow" />回到预览主页</Link>')}))
-    build.onLoad({filter:/\/src\/sections\/CliSection\.tsx$/},async args=>{
-      let s=await readFile(args.path,'utf8')
-      s=s.replace('fetch("/cv.pdf", { method: "HEAD" })',`Promise.resolve({ok:true,headers:new Headers({'content-length':'${pdf.length}'})})`)
-         .replace('href="/cv.pdf"', 'href='+JSON.stringify(dataUrl('application/pdf',pdf)))
-         .replace('href={profile.cvTxt}', 'download="cv.txt" href='+JSON.stringify(dataUrl('text/plain',txt)))
-      return {contents:s,loader:'tsx',resolveDir:path.dirname(args.path)}
-    })
   }}]
 })
 const js=outputFiles.find(f=>f.path.endsWith('.js')).text.replace(/<\/script/gi,'<\\/script')

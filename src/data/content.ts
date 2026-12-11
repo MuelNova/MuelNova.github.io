@@ -14,7 +14,7 @@ const internship = {
   team: "Kimi",
   role: "Reinforcement learning intern",
   date: "May–Oct 2026",
-  result: "rebuilt the pipeline that generated roughly 10,000 CTF tasks",
+  focus: "cybersecurity post-training and evaluation for Kimi K3.1 Pro",
 };
 
 export const profile = {
@@ -52,14 +52,11 @@ const education = [
   { year: "Sep 2025–present", title: "M.S. in computer science", desc: "Peking University" },
   { year: "Sep 2021–Jun 2025", title: "B.S. in cybersecurity", desc: "Beijing University of Posts and Telecommunications" },
 ];
-const endpointResearch = {
-  year: "May–Jul 2025", title: "Endpoint detection benchmarking", desc: "PKU Changsha Institute",
-};
 
 export const about = {
   paragraphs: [
     `I'm Nova (${profile.legalName}). I work on ${work.focus} at ${work.company} while doing a master's in computer science at Peking University. ${kernelResearch}`,
-    `I spent four years solving pwn challenges with ${groups.ctf}, my CTF team at BUPT. Later, as a ${internship.role.toLowerCase()} on the ${internship.team} team at ${internship.company}, I ${internship.result}.`,
+    `I spent four years solving pwn challenges with ${groups.ctf}, my CTF team at BUPT. At ${internship.company}, I worked on ${internship.focus}.`,
     "I wrote a chat mod for co-op runs of Slay the Spire 2 and a raid simulator for FFXIV. I've also made a GlazeWM taskbar and an Obsidian template for bullet journaling. I still watch too much anime for a supposedly retired fan.",
   ],
   facts: [
@@ -73,7 +70,6 @@ export const about = {
 const experience = [
   { year: "Present", title: `${work.role}, ${work.focus}`, desc: work.company },
   { year: internship.date, title: internship.role, desc: `${internship.team}, ${internship.company}` },
-  endpointResearch,
   { year: "Feb 2024–present", title: "Research intern", desc: `${groups.thu}, Tsinghua University` },
 ];
 
@@ -271,12 +267,11 @@ export const cv = {
   nameLine: `muel — ${work.role.toLowerCase()}, ${profile.cvTagline}, cat person`,
   experience,
   education,
-  internshipNote: `At ${internship.company}, I ${internship.result}.`,
+  internshipNote: `At ${internship.company}, I contributed to ${internship.focus}.`,
   ctfResult,
   description: [
     `${workLine}, working on ${work.focus}.`,
-    `As a ${internship.role.toLowerCase()} on the ${internship.team} team at ${internship.company} (${internship.date}), I ${internship.result}.`,
-    `At ${endpointResearch.desc}, I measured endpoint detection overhead at five workload levels and seven CPU limits.`,
+    `${internship.role}, ${internship.company} (${internship.date}). Contributed to ${internship.focus}.`,
     `Security research with ${groups.thu} (THU) and ${groups.pkuDisplay} (PKU).`,
     `${education[0].title} in progress at ${education[0].desc}. ${education[1].title} from BUPT.`,
     `CTF with ${groups.ctf} and PKUCC. ${ctfResult}`,

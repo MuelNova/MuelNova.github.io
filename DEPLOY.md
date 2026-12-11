@@ -14,7 +14,7 @@ cd worker
 npx wrangler deploy
 ```
 
-Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。普通访问先显示静态首页，再在支持 JSPI 的环境中启动标签页自己的 Linux 和 `/var/www/zm.md`。Pwndbg 运行时由 `setup:pwndbg` 单独生成。`build:release` 先构建站点，再运行串行的 `test:linux:required`，其中包含首页真实 Pwndbg 和旧版 `/debug` 的 Linux 集成测试。
+Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。普通访问先显示静态首页，再在支持 JSPI 的环境中启动标签页自己的 Linux 和 `/var/www/zm.md`。Pwndbg 运行时由 `setup:pwndbg` 单独生成。`build:release` 先构建站点，再运行串行的 `test:linux:required`。发布检查会在 Linux 中运行随站点分发的 `public/lab/zm.md`，核对首次绘制的 24 次分段更新和重绘前后的两帧。它也会测试首页 Pwndbg、`/debug` 和 `/remix` 的客体功能。
 
 ### Workers Builds
 

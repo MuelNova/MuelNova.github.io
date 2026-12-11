@@ -54,7 +54,7 @@ test('the actual homepage renders stopped memory and committed frames across the
     assert.equal(calls.length,0);assert.ok(q('#cv'));assert.ok(q('#projects'))
     const launcher=()=>q('button[aria-label="Open Console · zm.md"]')
     assert.equal(d.querySelectorAll('button[aria-label="Open Console · zm.md"]').length,1)
-    assert.equal(launcher().closest('[data-guest-site]'),null);assert.equal(q('#cv .elf-lab-link'),null)
+    assert.equal(launcher().closest('[data-guest-site]'),null)
     assert.equal(q('[data-start-at]'),null)
     const heading=q('#sky h1'),hero=heading.closest('.hero-copy')
     assert.ok(hero.classList.contains('justify-center'))
