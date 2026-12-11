@@ -41,6 +41,12 @@ const delta=before=>({
 })
 const metrics={mode,node:process.version,host:process.platform+' '+process.arch,source:'local indexed ARM64 package',counts}
 const startupReads=new Map()
+const pageSize=32*1024
+const startupPages=new Set()
+function recordRange(offset,length){
+  const last=Math.floor((offset+length-1)/pageSize)
+  for(let page=Math.floor(offset/pageSize);page<=last;page++)startupPages.add(page)
+}
 let indexDigest
 async function saveStartupProfile(){
   const indexPath=file('gdb-runtime/indexed/'+indexDigest+'.gz.bin')
@@ -61,7 +67,13 @@ async function saveStartupProfile(){
     '  chunks: [',...rows,'  ],','} as const','',
   ].join('\n')
   await writeFile(new URL('../../src/homeboot/gdbStartupProfile.ts',import.meta.url),source)
-  metrics.startupProfile={indexSha256:indexDigest,chunks:order.length,
+  assert.ok(startupPages.size>0)
+  const pages=Array.from(startupPages)
+  const lines=[]
+  for(let i=0;i<pages.length;i+=16)lines.push('    '+pages.slice(i,i+16).join(', '))
+  const profile=`{\n  "indexSha256": "${indexDigest}",\n  "pageSize": ${pageSize},\n  "pages": [\n${lines.join(',\n')}\n  ]\n}\n`
+  await writeFile(new URL('./startup-pages.json',import.meta.url),profile)
+  metrics.startupProfile={indexSha256:indexDigest,chunks:order.length,pages:pages.length,
     compressedBytes:Array.from(startupReads.values()).reduce((a,b)=>a+b,0)}
 }
 let daemon,lifecycle,session,raw,state,debuggerPid,openError
@@ -96,7 +108,7 @@ async function loadRuntime(signal,_report,resident){
     counts.compressedReadBytes+=data.byteLength
     counts.blobReads++
     return data
-  },signal)
+  },signal,recordProfile?{onReadRange:recordRange}:undefined)
   return {...resident,...runtime}
 }
 async function exec(program,argv){

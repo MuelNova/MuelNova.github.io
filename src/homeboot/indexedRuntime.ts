@@ -5,6 +5,8 @@ import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
 
 export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
 export type IndexedReference = {version:1; index:RuntimeBlob}
+export type StartupReference = {version:1;indexSha256:string;pageSize:number;packs:(RuntimeBlob & {pages:number[]})[]}
+type RuntimeOptions = {cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
 export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>
 type Item = ['d',number] | ['f',number,number,number] | ['l',number,string] | ['h',string]
 type Index = {version:1;chunkSize:number;total:number;interp:string;chunks:RuntimeBlob[];entries:Record<string,Item>}
@@ -44,7 +46,29 @@ async function inflate(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>,signal:Abor
   }catch(e){await reader.cancel(e).catch(()=>{});throw e}finally{reader.releaseLock()}
 }
 
-export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobReader,signal:AbortSignal,options:{cacheBytes?:number;compressedCacheBytes?:number}={}){
+const STARTUP_PAGE_BYTES=32*1024
+function startupPlan(startup:StartupReference|undefined, indexHash:string, total:number){
+  if(startup?.version!==1||startup.indexSha256!==indexHash||startup.pageSize!==STARTUP_PAGE_BYTES||
+      !Array.isArray(startup.packs)||!startup.packs.length||startup.packs.length>64)return
+  const pages=new Map<number,{blob:RuntimeBlob;offset:number}>()
+  const packs=new Set<string>()
+  const last=Math.ceil(total/STARTUP_PAGE_BYTES)-1
+  for(const blob of startup.packs){
+    if(!validBlob(blob,MAX_CHUNK)||packs.has(blob.sha256)||!Array.isArray(blob.pages)||
+        !blob.pages.length||blob.pages.length>MAX_CHUNK/STARTUP_PAGE_BYTES)return
+    packs.add(blob.sha256)
+    let offset=0
+    for(const page of blob.pages){
+      if(!whole(page,last)||pages.has(page))return
+      pages.set(page,{blob,offset})
+      offset+=Math.min(STARTUP_PAGE_BYTES,total-page*STARTUP_PAGE_BYTES)
+    }
+    if(offset!==blob.rawSize)return
+  }
+  return {pages,packs,blobs:startup.packs}
+}
+
+export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobReader,signal:AbortSignal,options:RuntimeOptions={}){
   if(ref?.version!==1||!validBlob(ref.index,MAX_INDEX))throw bad()
   const index:Index=JSON.parse(new TextDecoder().decode(await inflate(ref.index,await verified(ref.index,get,signal),signal)))
   if(index?.version!==1||!whole(index.chunkSize,MAX_CHUNK)||index.chunkSize<1||!whole(index.total,2500_000_000)||index.total<1||
@@ -84,6 +108,8 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     if(!parent)throw bad()
     parent.push({name:path.slice(slash+1),type:typeOf(item),ino})
   }
+  const startup=startupPlan(options.startup,ref.index.sha256,index.total)
+  const unavailablePacks=new Set<string>()
   const stats={bytesLoaded:ref.index.size,chunksLoaded:0,cacheHits:0,cachedBytes:0,compressedCacheHits:0,compressedCachedBytes:0,inflations:0}
   const cache=new Map<string,Uint8Array<ArrayBuffer>>(),packed=new Map<string,Uint8Array<ArrayBuffer>>(),pending=new Map<string,Promise<Uint8Array<ArrayBuffer>>>()
   function touch(map:Map<string,Uint8Array<ArrayBuffer>>,key:string){
@@ -104,7 +130,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
   const cancel=()=>close()
   function close(){
     lifetime.abort(signal.reason);signal.removeEventListener('abort',cancel)
-    cache.clear();packed.clear();pending.clear();downloads.clear();prefetchQueue.clear()
+    cache.clear();packed.clear();pending.clear();downloads.clear();prefetchQueue.clear();unavailablePacks.clear()
     stats.cachedBytes=stats.compressedCachedBytes=0
   }
   signal.addEventListener('abort',cancel,{once:true})
@@ -117,7 +143,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     const downloading=downloads.get(key)
     if(downloading){
       // A transient prefetch failure still gives the guest its normal read attempt.
-      if(!speculative&&downloading.speculative)return downloading.task.catch(()=>compressed(blob,false))
+      if(!speculative&&downloading.speculative&&!startup?.packs.has(key))return downloading.task.catch(()=>compressed(blob,false))
       return downloading.task
     }
     const task=verified(blob,get,lifetime.signal).then(bytes=>{
@@ -134,19 +160,20 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     for(const [key,blob] of prefetchQueue){
       prefetchQueue.delete(key)
       if(cache.has(key)||packed.has(key)||downloads.has(key))continue
-      try{await compressed(blob,true)}catch{ /* A guest read can retry. */ }
+      try{await compressed(blob,true)}catch{
+        if(startup?.packs.has(key)&&!lifetime.signal.aborted)unavailablePacks.add(key)
+      }
     }
   }
 
   // Demand reads go directly to compressed(), even while all four workers are busy.
   // Keep each startup working set within the compressed cache; inflate only on use.
-  function prefetchChunks(indices:readonly number[]):Promise<void>{
+  function prefetch(blobs:readonly RuntimeBlob[]):Promise<void>{
     if(lifetime.signal.aborted||!maxPacked)return Promise.resolve()
     let remaining=maxPacked
-    for(const i of indices){
-      if(!whole(i,index.chunks.length-1))continue
-      const blob=index.chunks[i],key=blob.sha256
-      if(prefetchQueue.has(key)||downloads.has(key)||cache.has(key)||packed.has(key)||blob.size>remaining)continue
+    for(const blob of blobs){
+      const key=blob.sha256
+      if(prefetchQueue.has(key)||downloads.has(key)||cache.has(key)||packed.has(key)||unavailablePacks.has(key)||blob.size>remaining)continue
       prefetchQueue.set(key,blob);remaining-=blob.size
     }
     if(!prefetchTask&&prefetchQueue.size){
@@ -160,9 +187,17 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     return prefetchTask??Promise.resolve()
   }
 
-  function chunk(i:number):Promise<Uint8Array<ArrayBuffer>>{
+  function prefetchChunks(indices:readonly number[]){
+    if(startup)return Promise.resolve()
+    return prefetch(indices.filter(i=>whole(i,index.chunks.length-1)).map(i=>index.chunks[i]))
+  }
+  function prefetchStartupPages(){
+    return startup?prefetch(startup.blobs):Promise.resolve()
+  }
+
+  function rawBlob(blob:RuntimeBlob):Promise<Uint8Array<ArrayBuffer>>{
     lifetime.signal.throwIfAborted()
-    const blob=index.chunks[i],key=blob.sha256
+    const key=blob.sha256
     const hit=touch(cache,key)
     if(hit){stats.cacheHits++;return Promise.resolve(hit)}
     const ongoing=pending.get(key)
@@ -176,6 +211,23 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
       return raw
     })().finally(()=>pending.delete(key))
     pending.set(key,task);return task
+  }
+  async function readSegment(pos:number,length:number){
+    const regular=index.chunks[Math.floor(pos/index.chunkSize)]
+    const page=startup?.pages.get(Math.floor(pos/STARTUP_PAGE_BYTES))
+    if(page&&!unavailablePacks.has(page.blob.sha256)&&!cache.has(regular.sha256)){
+      try{
+        const data=await rawBlob(page.blob)
+        const within=pos%STARTUP_PAGE_BYTES,start=page.offset+within
+        return data.subarray(start,start+Math.min(length,STARTUP_PAGE_BYTES-within))
+      }catch{
+        lifetime.signal.throwIfAborted()
+        // The index refers to the full filesystem independently of these optional copies.
+        unavailablePacks.add(page.blob.sha256)
+      }
+    }
+    const start=pos%index.chunkSize
+    return (await rawBlob(regular)).subarray(start,start+length)
   }
   function node(path:string){const n=nodes.get(path);if(!n)throw fsError('ENOENT');return n}
   const runtimeFs:Fs={
@@ -194,19 +246,20 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
         const n=Math.min(length,Math.max(0,size-at))
         if(!n)return new Uint8Array(0)
         const pos=offset+at
-        let i=Math.floor(pos/index.chunkSize)
-        const start=pos%index.chunkSize,first=await chunk(i)
-        if(n<=first.length-start)return first.subarray(start,start+n)
-        const out=new Uint8Array(n);let written=first.length-start
-        out.set(first.subarray(start))
+        options.onReadRange?.(pos,n)
+        const first=await readSegment(pos,n)
+        if(first.length===n)return first
+        const out=new Uint8Array(n)
+        out.set(first)
+        let written=first.length
         while(written<n){
-          const next=await chunk(++i),part=next.subarray(0,Math.min(next.length,n-written))
-          out.set(part,written);written+=part.length
+          const next=await readSegment(pos+written,n-written)
+          out.set(next,written);written+=next.length
         }
         return out
       }}
     },
     close,
   }
-  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks}
+  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks,prefetchStartupPages,hasStartupPages:!!startup}
 }

@@ -33,7 +33,7 @@ curl -fsS https://zm.md/lab/gdb-runtime/manifest.json | python3 -c 'import json,
 
 普通首页使用 `/lab/runtime/` 下的 SDK 和内核，以及 `/lab/zm.md` 与 `/lab/zm.c`。在静态服务器上将 `zm.md` 作为二进制文件原样返回，响应类型为 `application/octet-stream`。`zm.c` 使用 `text/plain`。Cloudflare 的规则在 [public/_headers](./public/_headers)。两份文件需要一起更新，以确保 GDB 的源码行与指令匹配。
 
-网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。可见标签页打开控制台就会开始准备，首页首帧已经发布且过去成功使用过调试器的浏览器也会在空闲时准备。当前 v1 清单带有 `indexed` 字段，指向压缩索引。启动时把只读运行时挂载到访客的 `/opt/pwndbg`，只在文件被访问时读取、校验和解压相应的块。清单需要重新验证，`indexed/<sha256>.gz.bin` 可按内容哈希长期缓存。发布时应让新清单引用的所有块同时可用。索引或块校验失败时，调试器会报错。
+网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。可见标签页打开控制台就会开始准备，首页首帧已经发布且过去成功使用过调试器的浏览器也会在空闲时准备。当前 v1 清单带有 `indexed` 字段，指向压缩索引。启动时把只读运行时挂载到访客的 `/opt/pwndbg`，运行时从启动页包或原始索引块取回数据，校验后按需解压。清单需要重新验证，`indexed/<sha256>.gz.bin` 可按内容哈希长期缓存。发布时应让新清单引用的所有块同时可用。索引或块校验失败时，调试器会报错。
 
 旧的 v1 清单没有 `indexed` 字段，网页仍可下载和校验它列出的 `part-*.bin`，再在访客内解包。已有旧版 `public/lab/gdb-runtime/manifest.json` 和匹配的 `root.tar.gz` 时，可以直接运行以下命令生成索引和块，无需重新下载上游包。
 
@@ -92,17 +92,24 @@ node experiments/gdb-runtime/check-prewarm.mjs
 node experiments/gdb-runtime/check-prewarm.mjs --entry
 ```
 
-### 首次启动的并行下载
+### 首次启动的下载量
 
-在线调试器读取索引后，会按真实冷启动中首次访问的顺序，同时预取最多 4 个压缩块。GDB 可以立即开始启动，并复用在途请求。压缩块经过 SHA-256 校验后进入缓存，客体读到时才解压。当前清单覆盖从启动到首次出现 `pwndbg>` 的 134 个块，连同索引共 43.83 MiB。
+构建时按 GDB 到首个可用 `pwndbg>` 的实际读取范围，从原始文件系统取出 2,228 个 32 KiB 页。按首次使用顺序把它们压缩成 19 个包。首包只有 8 页，加载器最多用四个后台请求预取后续包。前台读可以复用在途请求，也可以立即取尚未排到的数据。普通首页的首帧不依赖这些包。
 
-预取与控制台已有的预热共用同一个运行时；首次只浏览主页时，页面不会为此下载 Pwndbg。开启省流量模式或换用与记录不匹配的索引时，调试器按需读取。更新运行时后，可以运行以下命令重新采集，并提交生成的 `src/homeboot/gdbStartupProfile.ts`。
+清单的 `startup.packs` 列出每包的页号和 SHA-256。浏览器用本次构建随 JS 发布的摘要核对页映射，再校验所下载的包。GDB 访问其他位置或某个包下载失败时，继续使用原有的 1 MiB 索引块。旧清单仍可使用上一版的分块预取。开启浏览器省流量模式时只响应实际读取。
+
+在 macOS ARM64、Node 26.5 上，从已运行的首页提交 `debugger`，计时到真实目标暂停且 `pwndbg>` 可输入。两个版本各冷启动三次，每个 HTTP 请求延迟 250 ms 再发送响应头，所有请求共享 2 MiB/s 下载带宽。请求数和响应体大小均包含清单、索引和数据文件。
+
+| 版本 | HTTP 请求 | 下载量 | 首次可用提示符（中位数） |
+| --- | ---: | ---: | ---: |
+| 原有 1 MiB 分块，四路预取 | 136 | 43.83 MiB | 26.45 秒 |
+| 32 KiB 启动页打包，四路预取 | 24 | 24.83 MiB | 17.34 秒 |
+
+`npm run setup:pwndbg` 和生产构建都会生成与当前索引匹配的启动包。升级运行时后，在仓库根目录运行以下命令更新页号和旧版分块记录，提交生成的 `experiments/gdb-runtime/startup-pages.json` 与 `src/homeboot/gdbStartupProfile.ts`。压缩包由 CI 重建。
 
 ```sh
 node experiments/gdb-runtime/check-prewarm.mjs --write-startup-profile
 ```
-
-在 macOS ARM64 / Node 26.5 上，用本地 HTTP 服务对每个响应增加 150 ms 延迟，关闭 HTTP 缓存，不限带宽。首页客体已启动，两组均从提交 `debugger` 起计时，直到目标停住且 `pwndbg>` 可输入。各测三次，中位数从 31.21 秒降到 10.55 秒；索引和数据块合计均为 43.83 MiB，实测 HTTP 峰值并发从 1 增至 4。
 
 ## 发布检查
 

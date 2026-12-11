@@ -18,7 +18,8 @@ import tempfile
 import zlib
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
-from index_runtime import build_index
+from index_runtime import build_index, read_index_blob
+from startup_packs import prepare_startup_packs
 
 ROOT = Path(__file__).resolve().parents[2]
 TAG = '2026.10.28'
@@ -255,20 +256,6 @@ def split_payload(overlay,output):
             parts.append(dict(file=filename,size=len(chunk),sha256=hashlib.sha256(chunk).hexdigest()))
     return total.hexdigest(),parts
 
-def read_index_blob(directory, ref, limit):
-    digest = ref['sha256']
-    if (not re.fullmatch('[0-9a-f]{64}', digest) or not 0 < ref['size'] <= limit + 65536
-            or not 0 < ref['rawSize'] <= limit):
-        raise ValueError('Invalid Pwndbg index descriptor')
-    path = directory / (digest + '.gz.bin')
-    if path.stat().st_size != ref['size']:
-        raise ValueError(f'Incorrect size for {path.name}')
-    packed = path.read_bytes()
-    if hashlib.sha256(packed).hexdigest() != digest:
-        raise ValueError(f'Incorrect digest for {path.name}')
-    return packed
-
-
 def validate_prepared(folder, published=False):
     manifest = json.loads((folder/'manifest.json').read_bytes())
     source = release_url(PINNED_ASSET.name)
@@ -323,6 +310,11 @@ def validate_prepared(folder, published=False):
         if chunk['rawSize'] != min(chunk_size, total - i * chunk_size):
             raise ValueError('Incorrect Pwndbg chunk length')
         read_index_blob(directory, chunk, 4 * BLOCK)
+    if published and 'startup' in manifest:
+        if manifest['startup']['indexSha256'] != ref['sha256']:
+            raise ValueError('Startup pages reference a different filesystem index')
+        for pack in manifest['startup']['packs']:
+            read_index_blob(directory, pack, 4 * BLOCK)
 
 
 CACHE_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError, zlib.error)
@@ -349,6 +341,8 @@ def main():
                 raise ValueError(f'Incomplete published Pwndbg runtime: {error}') from error
             print(f'Preparing the pinned Pwndbg runtime ({error}).',flush=True)
         else:
+            if args.if_needed:
+                prepare_startup_packs(out)
             print(f'Pwndbg {TAG} runtime verified.',flush=True)
             return
         asset=PINNED_ASSET
@@ -397,6 +391,7 @@ def main():
             names=['root.tar.gz',*(x['file'] for x in parts),'SOURCE.txt','manifest.json']
             for name in names:shutil.move(work/name,stage/name)
             for name in names:os.replace(stage/name,out/name)
+        prepare_startup_packs(out)
         print(f'Pwndbg ready. {len(parts)} parts, {manifest["size"]:,} bytes, SHA-256 {checksum}.')
 if __name__=='__main__':
     try:main()

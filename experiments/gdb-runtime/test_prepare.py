@@ -150,6 +150,17 @@ class PreparedRuntimeChecks(unittest.TestCase):
             with self.assertRaises((ValueError, OSError)):
                 self.run_prepare('--check-published')
 
+    def test_published_check_rejects_a_missing_startup_pack(self):
+        path = self.output / 'manifest.json'
+        manifest = json.loads(path.read_bytes())
+        manifest['startup'] = {
+            'version': 1, 'indexSha256': manifest['indexed']['index']['sha256'], 'pageSize': 32768,
+            'packs': [{'sha256': 'a' * 64, 'size': 32, 'rawSize': 16, 'pages': [0]}],
+        }
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, 'Incomplete published Pwndbg runtime'):
+            self.run_prepare('--check-published')
+
     def test_stale_or_damaged_package_retries_official_release(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())

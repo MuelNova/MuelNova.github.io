@@ -12,11 +12,14 @@ function fixture(extraChunks=[]){
   const manifest={version:1,chunkSize:4,total:chunks.length*4,interp:'/opt/pwndbg/lib/loader',chunks,entries}
   const reference=()=>({version:1,index:add(Buffer.from(JSON.stringify(manifest)))})
   const get=async b=>{reads.push(b.sha256);assert.ok(blobs.has(b.sha256));return new Uint8Array(blobs.get(b.sha256))}
-  return {blobs,reads,chunks,get,manifest,reference}
+  return {add,blobs,reads,chunks,get,manifest,reference}
 }
 test('indexed Fs reads only metadata on open and actual requested data, enforcing immutable bounded caching',async()=>{
   const f=fixture(), r=f.reference(),life=new AbortController()
-  const {runtimeFs:fs,stats}=await openIndexedRuntime(r,f.get,life.signal,{cacheBytes:4,compressedCacheBytes:0})
+  const reads=[]
+  const {runtimeFs:fs,stats}=await openIndexedRuntime(r,f.get,life.signal,{
+    cacheBytes:4,compressedCacheBytes:0,onReadRange:(offset,length)=>reads.push([offset,length]),
+  })
   assert.deepEqual(f.reads,[r.index.sha256])
   assert.equal(fs.getattr('/bin/pwndbg').mode,493)
   assert.equal(fs.getattr('/alias').ino,fs.getattr('/bin/pwndbg').ino)
@@ -35,6 +38,7 @@ test('indexed Fs reads only metadata on open and actual requested data, enforcin
   assert.equal((await file.read(8,2)).length,0)
   assert.ok(!f.reads.includes(f.chunks[2].sha256),'unopened/unread library bytes must not be requested')
   assert.equal(Buffer.from(await file.read(0,1)).toString(),'1');assert.equal(stats.chunksLoaded,3)
+  assert.deepEqual(reads,[[1,2],[2,1],[2,5],[1,1]],'record image offsets once per nonempty guest read')
   fs.close();assert.equal(stats.cachedBytes,0);await assert.rejects(()=>file.read(0,2),{name:'AbortError'})
 })
 test('integrity failure is reported; a damaged or cancelled read never fills the cache',async()=>{
@@ -141,4 +145,86 @@ test('closing a runtime aborts current prefetches and discards queued work', asy
   assert.ok(started.every(signal=>signal.aborted))
   assert.equal(runtime.stats.chunksLoaded,0)
   assert.equal(runtime.stats.compressedCachedBytes,0)
+})
+
+const pageSize=32768
+function pageFixture(groups=[[3,0],[5,2]]){
+  const f=fixture()
+  const pages=Array.from({length:6},(_,i)=>Buffer.alloc(i===5?113:pageSize,65+i))
+  const data=Buffer.concat(pages),chunkSize=2*pageSize
+  const chunks=[]
+  for(let pos=0;pos<data.length;pos+=chunkSize)chunks.push(f.add(data.subarray(pos,pos+chunkSize)))
+  Object.assign(f.manifest,{chunks,chunkSize,total:data.length})
+  f.manifest.entries['/all']=['f',420,0,data.length]
+  const ref=f.reference()
+  const packs=groups.map(group=>({...f.add(Buffer.concat(group.map(i=>pages[i]))),pages:group}))
+  const startup={version:1,indexSha256:ref.index.sha256,pageSize,packs}
+  return {...f,chunks,data,ref,startup}
+}
+
+test('startup pages assemble exact bytes across sparse packs, short final pages and original blocks', async()=>{
+  const f=pageFixture(),life=new AbortController()
+  const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{startup:f.startup})
+  const file=runtime.runtimeFs.open('/all',flags)
+  assert.deepEqual(f.reads,[f.ref.index.sha256])
+  // Both pages of original block 1 are covered, in separate noncontiguous packs.
+  const start=2*pageSize+17
+  const [a,b]=await Promise.all([file.read(start,2*pageSize-24),file.read(start,91)])
+  assert.deepEqual(Buffer.from(a),f.data.subarray(start,4*pageSize-7))
+  assert.deepEqual(Buffer.from(b),f.data.subarray(start,start+91))
+  assert.equal(f.reads.length,3)
+  assert.ok(f.startup.packs.every(pack=>f.reads.includes(pack.sha256)))
+  await runtime.prefetchStartupPages()
+  assert.deepEqual(Buffer.from(await file.read(0,f.data.length+99)),f.data)
+  assert.deepEqual(f.reads.slice(3).sort(),[f.chunks[0].sha256,f.chunks[2].sha256].sort())
+  life.abort()
+})
+
+test('a damaged startup pack falls back to verified original blocks', async()=>{
+  const f=pageFixture(),life=new AbortController()
+  const broken=f.startup.packs[0]
+  f.blobs.get(broken.sha256)[0]^=1
+  const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{startup:f.startup})
+  const file=runtime.runtimeFs.open('/all',flags)
+  assert.deepEqual(Buffer.from(await file.read(0,9)),f.data.subarray(0,9))
+  assert.ok(f.reads.includes(broken.sha256))
+  assert.ok(f.reads.includes(f.chunks[0].sha256))
+  f.blobs.get(f.chunks[1].sha256)[0]^=1
+  await assert.rejects(file.read(3*pageSize,1),/integrity/)
+  life.abort()
+})
+
+test('invalid optional page mappings cannot change the canonical file',async()=>{
+  for(const invalidate of [
+    s=>{s.indexSha256='0'.repeat(64)},
+    s=>{s.packs[0].pages=[3,3]},
+    s=>{s.packs[0].pages=[3,6]},
+    s=>{s.packs[0].rawSize++},
+  ]){
+    const f=pageFixture(),life=new AbortController()
+    invalidate(f.startup)
+    const runtime=await openIndexedRuntime(f.ref,f.get,life.signal,{startup:f.startup})
+    await runtime.prefetchStartupPages()
+    assert.deepEqual(f.reads,[f.ref.index.sha256])
+    assert.deepEqual(Buffer.from(await runtime.runtimeFs.open('/all',flags).read(0,5)),f.data.subarray(0,5))
+    assert.deepEqual(f.reads,[f.ref.index.sha256,f.chunks[0].sha256])
+    life.abort()
+  }
+})
+
+test('four startup pack requests can overlap, join real reads and abort together',async()=>{
+  const f=pageFixture([[0],[1],[2],[3],[4],[5]]),life=new AbortController(),active=[]
+  const runtime=await openIndexedRuntime(f.ref,async(blob,signal)=>{
+    if(blob.sha256===f.ref.index.sha256)return f.get(blob)
+    active.push(blob.sha256)
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+  },life.signal,{startup:f.startup})
+  const warm=runtime.prefetchStartupPages()
+  assert.deepEqual(active,f.startup.packs.slice(0,4).map(pack=>pack.sha256))
+  const data=runtime.runtimeFs.open('/all',flags).read(0,4)
+  assert.equal(active.length,4)
+  life.abort()
+  await assert.rejects(data,{name:'AbortError'})
+  await warm
+  assert.equal(active.length,4)
 })

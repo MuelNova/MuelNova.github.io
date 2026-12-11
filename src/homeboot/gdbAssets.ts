@@ -1,14 +1,21 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
-import type {openIndexedRuntime,IndexedReference} from './indexedRuntime.ts'
+import type {openIndexedRuntime,IndexedReference,StartupReference} from './indexedRuntime.ts'
 import {gdbStartupProfile} from './gdbStartupProfile.ts'
 import {dataSaverEnabled} from './debuggerPrewarm.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
 export type GdbAssets = CommonAssets & ({overlay:Uint8Array; variant?:'overlay'|'portable'} | Awaited<ReturnType<typeof openIndexedRuntime>>)
 type Part = {file:string;size:number;sha256:string}
-type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference}
+type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;startup?:StartupReference}
+declare const __ZM_STARTUP_PACKS_SHA256__:string
 async function digest(bytes:Uint8Array<ArrayBuffer>){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
+}
+async function trustedStartup(plan:StartupReference|undefined){
+  if(!plan||typeof __ZM_STARTUP_PACKS_SHA256__==='undefined'||!__ZM_STARTUP_PACKS_SHA256__)return
+  // The bundled fingerprint binds page offsets and pack hashes to this build's verified files.
+  const actual=await digest(new TextEncoder().encode(JSON.stringify(plan)))
+  return actual===__ZM_STARTUP_PACKS_SHA256__?plan:undefined
 }
 type Report=(e:StartupUpdate)=>void
 async function getLab(path:string,abort:AbortSignal,immutable=false){
@@ -45,10 +52,11 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
       const indexed=await openIndexedRuntime(m.indexed,async(blob,abort)=>{
         const raw=await (await get('gdb-runtime/indexed/'+blob.sha256+'.gz.bin',abort,true)).arrayBuffer()
         return new Uint8Array(raw)
-      },signal)
+      },signal,{startup:await trustedStartup(m.startup)})
       report?.({stage:'verify',detail:'Runtime index verified',loadedBytes:m.indexed.index.size,totalBytes:m.indexed.index.size})
-      if (indexed.indexSha256 === gdbStartupProfile.indexSha256 && !dataSaverEnabled(globalThis.navigator)) {
-        void indexed.prefetchChunks(gdbStartupProfile.chunks)
+      if (!dataSaverEnabled(globalThis.navigator)) {
+        if(indexed.hasStartupPages)void indexed.prefetchStartupPages()
+        else if(indexed.indexSha256===gdbStartupProfile.indexSha256)void indexed.prefetchChunks(gdbStartupProfile.chunks)
       }
       return indexed
     }

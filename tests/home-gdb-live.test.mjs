@@ -98,7 +98,11 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
       counts.blobReads++
       counts.compressedReadBytes += data.byteLength
       return data
-    }, signal)
+    }, signal, {startup: manifest.startup})
+    if (manifest.startup) {
+      assert.ok(runtime.hasStartupPages, 'Prepared startup pages must match the published index')
+      void runtime.prefetchStartupPages()
+    }
     const fs = runtime.runtimeFs
     const observed = {...fs, open(path, flags) {
       const handle = fs.open(path, flags)

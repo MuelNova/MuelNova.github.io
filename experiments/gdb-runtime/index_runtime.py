@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import posixpath
+import re
 import tarfile
 import tempfile
 
@@ -37,6 +38,20 @@ def store_blob(output, raw, level):
         finally:
             Path(temporary.name).unlink(missing_ok=True)
     return dict(sha256=sha, size=len(body), rawSize=len(raw))
+
+
+def read_index_blob(directory, ref, limit):
+    digest = ref['sha256']
+    if (not re.fullmatch('[0-9a-f]{64}', digest) or not 0 < ref['size'] <= limit + 65536
+            or not 0 < ref['rawSize'] <= limit):
+        raise ValueError('Invalid Pwndbg index descriptor')
+    path = directory / (digest + '.gz.bin')
+    if path.stat().st_size != ref['size']:
+        raise ValueError(f'Incorrect size for {path.name}')
+    packed = path.read_bytes()
+    if hashlib.sha256(packed).hexdigest() != digest:
+        raise ValueError(f'Incorrect digest for {path.name}')
+    return packed
 
 
 def build_index(archive, output, chunk_size=CHUNK_BYTES):
@@ -110,6 +125,8 @@ def reuse_overlay(folder):
     if manifest["size"] != archive.stat().st_size or manifest["sha256"] != digest.hexdigest():
         raise ValueError("Local archive does not match the verified runtime manifest")
     manifest["indexed"] = build_index(archive, folder / "indexed")
+    if manifest.get("startup", {}).get("indexSha256") != manifest["indexed"]["index"]["sha256"]:
+        manifest.pop("startup", None)
     # Publish the manifest only after every immutable blob exists.
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
         f.write(json.dumps(manifest, indent=2).encode())
