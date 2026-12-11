@@ -92,6 +92,18 @@ node experiments/gdb-runtime/check-prewarm.mjs
 node experiments/gdb-runtime/check-prewarm.mjs --entry
 ```
 
+### 首次启动的并行下载
+
+在线调试器读取索引后，会按真实冷启动中首次访问的顺序，同时预取最多 4 个压缩块。GDB 可以立即开始启动，并复用在途请求。压缩块经过 SHA-256 校验后进入缓存，客体读到时才解压。当前清单覆盖从启动到首次出现 `pwndbg>` 的 134 个块，连同索引共 43.83 MiB。
+
+预取与控制台已有的预热共用同一个运行时；首次只浏览主页时，页面不会为此下载 Pwndbg。开启省流量模式或换用与记录不匹配的索引时，调试器按需读取。更新运行时后，可以运行以下命令重新采集，并提交生成的 `src/homeboot/gdbStartupProfile.ts`。
+
+```sh
+node experiments/gdb-runtime/check-prewarm.mjs --write-startup-profile
+```
+
+在 macOS ARM64 / Node 26.5 上，用本地 HTTP 服务对每个响应增加 150 ms 延迟，关闭 HTTP 缓存，不限带宽。首页客体已启动，两组均从提交 `debugger` 起计时，直到目标停住且 `pwndbg>` 可输入。各测三次，中位数从 31.21 秒降到 10.55 秒；索引和数据块合计均为 43.83 MiB，实测 HTTP 峰值并发从 1 增至 4。
+
 ## 发布检查
 
 ```sh

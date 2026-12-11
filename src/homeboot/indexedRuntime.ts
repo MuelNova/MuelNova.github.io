@@ -1,6 +1,6 @@
 // Read-only 9p export of the official Linux ARM64 portable distribution.
 // File metadata is small and shared eagerly. File bodies are fetched, checked
-// and inflated by the host only when the guest actually reads the data.
+// and inflated on guest reads. Startup hints can fetch compressed bytes early.
 import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
 
 export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
@@ -98,13 +98,68 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     map.set(key,data);stats[field]+=data.length
   }
   const lifetime=new AbortController()
+  const downloads=new Map<string,{task:Promise<Uint8Array<ArrayBuffer>>;speculative:boolean}>()
+  const prefetchQueue=new Map<string,RuntimeBlob>()
+  let prefetchTask:Promise<void>|undefined
   const cancel=()=>close()
   function close(){
     lifetime.abort(signal.reason);signal.removeEventListener('abort',cancel)
-    cache.clear();packed.clear();pending.clear();stats.cachedBytes=stats.compressedCachedBytes=0
+    cache.clear();packed.clear();pending.clear();downloads.clear();prefetchQueue.clear()
+    stats.cachedBytes=stats.compressedCachedBytes=0
   }
   signal.addEventListener('abort',cancel,{once:true})
   if(signal.aborted)cancel()
+
+  function compressed(blob:RuntimeBlob,speculative:boolean):Promise<Uint8Array<ArrayBuffer>>{
+    lifetime.signal.throwIfAborted()
+    const key=blob.sha256,hit=touch(packed,key)
+    if(hit){if(!speculative)stats.compressedCacheHits++;return Promise.resolve(hit)}
+    const downloading=downloads.get(key)
+    if(downloading){
+      // A transient prefetch failure still gives the guest its normal read attempt.
+      if(!speculative&&downloading.speculative)return downloading.task.catch(()=>compressed(blob,false))
+      return downloading.task
+    }
+    const task=verified(blob,get,lifetime.signal).then(bytes=>{
+      lifetime.signal.throwIfAborted()
+      stats.chunksLoaded++;stats.bytesLoaded+=bytes.length
+      remember(packed,key,bytes,maxPacked,'compressedCachedBytes')
+      return bytes
+    }).finally(()=>downloads.delete(key))
+    downloads.set(key,{task,speculative})
+    return task
+  }
+
+  async function prefetchWorker(){
+    for(const [key,blob] of prefetchQueue){
+      prefetchQueue.delete(key)
+      if(cache.has(key)||packed.has(key)||downloads.has(key))continue
+      try{await compressed(blob,true)}catch{ /* A guest read can retry. */ }
+    }
+  }
+
+  // Demand reads go directly to compressed(), even while all four workers are busy.
+  // Keep each startup working set within the compressed cache; inflate only on use.
+  function prefetchChunks(indices:readonly number[]):Promise<void>{
+    if(lifetime.signal.aborted||!maxPacked)return Promise.resolve()
+    let remaining=maxPacked
+    for(const i of indices){
+      if(!whole(i,index.chunks.length-1))continue
+      const blob=index.chunks[i],key=blob.sha256
+      if(prefetchQueue.has(key)||downloads.has(key)||cache.has(key)||packed.has(key)||blob.size>remaining)continue
+      prefetchQueue.set(key,blob);remaining-=blob.size
+    }
+    if(!prefetchTask&&prefetchQueue.size){
+      prefetchTask=(async()=>{
+        do{
+          await Promise.all(Array.from({length:Math.min(4,prefetchQueue.size)},prefetchWorker))
+        }while(prefetchQueue.size)
+        prefetchTask=undefined
+      })()
+    }
+    return prefetchTask??Promise.resolve()
+  }
+
   function chunk(i:number):Promise<Uint8Array<ArrayBuffer>>{
     lifetime.signal.throwIfAborted()
     const blob=index.chunks[i],key=blob.sha256
@@ -113,18 +168,10 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     const ongoing=pending.get(key)
     if(ongoing)return ongoing
     const task=(async()=>{
-      // Shared libraries are often revisited after a long scan through Python.
-      // A bounded compressed tier saves a second fetch/Base64 decode + SHA,
-      // without keeping every raw memory page alive until GDB exits.
-      const cached=touch(packed,key), bytes=cached??await verified(blob,get,lifetime.signal)
+      const bytes=await compressed(blob,false)
       const raw=await inflate(blob,bytes,lifetime.signal)
       lifetime.signal.throwIfAborted()
       stats.inflations++
-      if(cached)stats.compressedCacheHits++
-      else{
-        stats.chunksLoaded++;stats.bytesLoaded+=bytes.length
-        remember(packed,key,bytes,maxPacked,'compressedCachedBytes')
-      }
       remember(cache,key,raw,maxBytes,'cachedBytes')
       return raw
     })().finally(()=>pending.delete(key))
@@ -161,5 +208,5 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     },
     close,
   }
-  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats}
+  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks}
 }

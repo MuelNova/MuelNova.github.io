@@ -1,6 +1,8 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
 import type {openIndexedRuntime,IndexedReference} from './indexedRuntime.ts'
+import {gdbStartupProfile} from './gdbStartupProfile.ts'
+import {dataSaverEnabled} from './debuggerPrewarm.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
 export type GdbAssets = CommonAssets & ({overlay:Uint8Array; variant?:'overlay'|'portable'} | Awaited<ReturnType<typeof openIndexedRuntime>>)
 type Part = {file:string;size:number;sha256:string}
@@ -45,6 +47,9 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
         return new Uint8Array(raw)
       },signal)
       report?.({stage:'verify',detail:'Runtime index verified',loadedBytes:m.indexed.index.size,totalBytes:m.indexed.index.size})
+      if (indexed.indexSha256 === gdbStartupProfile.indexSha256 && !dataSaverEnabled(globalThis.navigator)) {
+        void indexed.prefetchChunks(gdbStartupProfile.chunks)
+      }
       return indexed
     }
     if(m.version!==1||!Number.isSafeInteger(m.size)||m.size<=0||m.size>512*1024**2||!Array.isArray(m.parts)||!m.parts.length||

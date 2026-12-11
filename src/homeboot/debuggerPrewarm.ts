@@ -1,5 +1,9 @@
 // Store one bit, never a PID, command, edited frame or information from Linux.
 const usedKey='zm.md:debugger-used'
+
+export function dataSaverEnabled(navigator: Navigator | undefined) {
+  return (navigator as (Navigator & {connection?: {saveData?: boolean}}) | undefined)?.connection?.saveData === true
+}
 export function rememberDebuggerUse(win:Window){
   try{win.localStorage.setItem(usedKey,'1')}catch{ /* storage can be disabled, particularly on file: */ }
 }
@@ -29,8 +33,7 @@ export function scheduleDebuggerPrewarm(win:Window,signal:AbortSignal,consoleOpe
     stop()
     // Respect the user's data preference even if it changed while waiting
     // for idle time. An explicit debugger command starts its normal loader.
-    const connection=(win.navigator as (Navigator & {connection?:{saveData?:boolean}}) | undefined)?.connection
-    if(connection?.saveData)return
+    if(dataSaverEnabled(win.navigator))return
     void prepare().catch(()=>{}) // Explicit startup still reports its own errors.
   }
   function schedule(){

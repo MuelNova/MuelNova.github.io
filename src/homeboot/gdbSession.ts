@@ -392,7 +392,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
         const {bytesLoaded,chunksLoaded}=assets.stats
         if(bytesLoaded===reported)return
         reported=bytesLoaded
-        report({stage:startingPlugin?'pwndbg':'debugger',detail:`Loading ${startingPlugin?'Pwndbg':'GNU GDB'} · ${chunksLoaded} runtime blocks read`,loadedBytes:bytesLoaded})
+        report({stage:startingPlugin?'pwndbg':'debugger',detail:`Loading ${startingPlugin?'Pwndbg':'GNU GDB'} · ${chunksLoaded} runtime blocks loaded`,loadedBytes:bytesLoaded})
       },500)
     }
     const child=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}),90_000)
