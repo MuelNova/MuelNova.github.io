@@ -89,3 +89,18 @@ test('malformed recognized protocol records close the transport',async()=>{
   t.add('1^done,bkpt=[{number="foreign"\n')
   await assert.rejects(p,/Invalid GDB/);assert.match(t.closeError.message,/Invalid GDB/)
 })
+
+test('MI command deadlines start when the streamed files finish loading',async clock=>{
+  clock.mock.timers.enable({apis:['setTimeout']})
+  const t=fixture(),files=Promise.withResolvers()
+  const cmd=t.mi.request('-list-features',10,files.promise)
+  const settled=assert.rejects(cmd,/timed out/)
+  clock.mock.timers.tick(120_000)
+  const first=t.mi.request('-gdb-show prompt',10,files.promise)
+  t.add('2^done,value="pwndbg>"\n')
+  assert.equal((await first).data.value,'pwndbg>')
+  files.resolve();await files.promise
+  clock.mock.timers.tick(10)
+  await settled
+  t.mi.close()
+})

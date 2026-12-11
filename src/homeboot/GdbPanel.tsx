@@ -502,6 +502,7 @@ export default function GdbPanel(props:PanelProps) {
   const panelWindow=usePanelWindow(root,full)
   const narrow=useSyncExternalStore(watchWidth,isNarrow,wideServer)||panelWindow.small, size=narrow?'compact':'wide'
   const [sidebarPrefs,setPrefs]=useState<{compact?:boolean;wide?:boolean}>({})
+  const [inspectorVisited,setInspectorVisited]=useState(false)
   const sidebarOpen=sidebarPrefs[size]??(!narrow&&mode==='gdb')
   const setSidebar=(open:boolean)=>setPrefs(p=>({...p,[size]:open}))
   const sidebarId=useId()
@@ -619,14 +620,16 @@ export default function GdbPanel(props:PanelProps) {
           <LiveEdit desk={desk} stopped={stopped} suggest={suggest}/>
           <details className="gd-inspect-tools" onToggle={e=>{
             const tools=e.currentTarget
-            if(tools.open)centerLine(tools.querySelector('.gd-list'),tools.querySelector('[data-current]'))
+            if(!tools.open)return
+            if(inspectorVisited)centerLine(tools.querySelector('.gd-list'),tools.querySelector('[data-current]'))
+            else setInspectorVisited(true)
           }}>
             <summary><span className="gd-disclosure" aria-hidden="true">▸</span> Inspect
               <code>{desk.line?'zm.c:'+desk.line:''}</code>
               {desk.func&&<span className="gd-summary-func">{desk.func}</span>}
               {desk.address&&<code className="gd-summary-pc">{desk.address}</code>}
             </summary>
-            <div className="gd-panels"><Source desk={desk} stopped={stopped}/><Inspector desk={desk} stopped={stopped}/></div>
+            {inspectorVisited&&<div className="gd-panels"><Source desk={desk} stopped={stopped}/><Inspector desk={desk} stopped={stopped}/></div>}
           </details>
         </>}
         <SessionActions shell={!!shell} enabled={desk?stopped:shell.status==='ready'} suggest={suggest}/>

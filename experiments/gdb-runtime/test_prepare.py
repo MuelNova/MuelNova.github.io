@@ -126,7 +126,7 @@ class PreparedRuntimeChecks(unittest.TestCase):
         with tarfile.open(self.archive, 'w:xz') as tar:
             for directory in ('package', 'package/bin', 'package/lib'):
                 prepare.add(tar, directory, directory=True, mode=0o755)
-            prepare.add(tar, 'package/bin/pwndbg', b'example launcher', mode=0o755)
+            prepare.add(tar, 'package/bin/pwndbg', b'example launcher' * 5000, mode=0o755)
             prepare.add(tar, 'package/lib/ld-linux-aarch64.so.1', b'example loader', mode=0o755)
         # Package a small fixture through the real command; only skip downloading and booting Linux.
         with patch.object(prepare, 'acquire', return_value=self.archive), patch.object(prepare.subprocess, 'run'):
@@ -134,8 +134,8 @@ class PreparedRuntimeChecks(unittest.TestCase):
         manifest = json.loads((self.output / 'manifest.json').read_bytes())
         self.profile = root / 'startup-pages.json'
         self.profile.write_text(json.dumps({'indexSha256': manifest['indexed']['index']['sha256'],
-                                            'pageSize': 8, 'pages': [0, 1]}))
-        profile_patch = patch('index_runtime.STARTUP_PROFILE', self.profile)
+                                            'pageSize': 32768, 'pages': [1, 0]}))
+        profile_patch = patch('startup_packs.PROFILE', self.profile)
         profile_patch.start()
         self.addCleanup(profile_patch.stop)
         self.run_prepare('--if-needed')
@@ -150,6 +150,12 @@ class PreparedRuntimeChecks(unittest.TestCase):
              patch.object(prepare, 'web', side_effect=AssertionError('Unexpected network request')):
             self.run_prepare('--if-needed')
 
+    def test_fresh_build_and_migrated_package_publish_identical_manifests(self):
+        fresh = self.output.parent / 'fresh'
+        with patch.object(prepare, 'acquire', return_value=self.archive), patch.object(prepare.subprocess, 'run'):
+            self.run_prepare(str(self.archive), '--sha256', prepare.PINNED_ASSET.sha256, '--output', str(fresh))
+        self.assertEqual((self.output / 'manifest.json').read_bytes(), (fresh / 'manifest.json').read_bytes())
+
     def test_published_check_accepts_stripped_archive_and_reports_missing_assets(self):
         (self.output / 'root.tar.gz').unlink()
         with patch.object(prepare, 'acquire', side_effect=AssertionError('Read-only check fetched an archive')):
@@ -161,8 +167,8 @@ class PreparedRuntimeChecks(unittest.TestCase):
     def test_startup_pack_repaired_offline_and_catalog_validated(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())
-        pack = manifest['startupChunks']['packs'][0]
-        blob = self.output / 'indexed' / (pack['sha256'] + '.pack.bin')
+        pack = manifest['startup']['packs'][0]
+        blob = self.output / 'indexed' / (pack['sha256'] + '.gz.bin')
         original = blob.read_bytes()
         blob.write_bytes(bytes(len(original)))
         with self.assertRaisesRegex(ValueError, 'Missing or corrupt runtime blob'):
@@ -170,7 +176,7 @@ class PreparedRuntimeChecks(unittest.TestCase):
         with patch.object(prepare, 'acquire', side_effect=AssertionError('Unexpected archive preparation')):
             self.run_prepare('--if-needed')
         self.assertEqual(blob.read_bytes(), original)
-        pack['chunks'].append(pack['chunks'][0])
+        pack['pages'].reverse()
         path.write_text(json.dumps(manifest))
         with self.assertRaisesRegex(ValueError, 'does not match the filesystem index'):
             self.run_prepare('--check-published')
@@ -178,16 +184,18 @@ class PreparedRuntimeChecks(unittest.TestCase):
     def test_reuses_previous_manifest_and_prunes_only_unreferenced_generated_files_from_export(self):
         path = self.output / 'manifest.json'
         manifest = json.loads(path.read_bytes())
-        del manifest['startupChunks']
+        del manifest['startup']
         manifest['full'] = {'version': 1, 'packs': []}
+        manifest['startupChunks'] = {'version': 1, 'packs': []}
         path.write_text(json.dumps(manifest))
         directory = self.output / 'indexed'
-        obsolete = directory / ('a' * 64 + '.gz.bin')
+        obsolete = directory / ('a' * 64 + '.pack.bin')
         unrelated = directory / 'example.txt'
         obsolete.write_bytes(b'old start-up data')
         unrelated.write_bytes(b'developer note')
         self.run_prepare('--if-needed')
         self.assertNotIn('full', json.loads(path.read_bytes()))
+        self.assertNotIn('startupChunks', json.loads(path.read_bytes()))
         self.assertTrue(obsolete.exists())
         self.run_prepare('--check-published', '--prune-unused')
         self.assertFalse(obsolete.exists())
@@ -198,7 +206,7 @@ class PreparedRuntimeChecks(unittest.TestCase):
         self.profile.write_text(json.dumps({'indexSha256': '0'*64}))
         self.run_prepare('--if-needed')
         manifest = json.loads((self.output / 'manifest.json').read_bytes())
-        self.assertNotIn('startupChunks', manifest)
+        self.assertNotIn('startup', manifest)
         self.run_prepare('--check-published', '--prune-unused')
         self.assertEqual(list((self.output / 'indexed').glob('*.pack.bin')), [])
         self.run_prepare('--check-published')

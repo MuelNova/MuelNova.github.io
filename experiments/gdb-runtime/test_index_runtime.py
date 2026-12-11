@@ -6,8 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
-from index_runtime import build_index, encode, startup_chunk_catalog, store_blob
+from index_runtime import build_index, store_blob
 
 
 class RuntimeIndex(unittest.TestCase):
@@ -21,29 +20,6 @@ class RuntimeIndex(unittest.TestCase):
             blob.write_bytes(bytes(len(original)))
             self.assertEqual(store_blob(directory, raw, 4), ref)
             self.assertEqual(blob.read_bytes(), original)
-
-    def test_startup_packs_include_only_profiled_chunks_in_first_use_order(self):
-        with tempfile.TemporaryDirectory() as td:
-            directory = Path(td)
-            blobs = [store_blob(directory, bytes([i]) * 128, 4) for i in range(4)]
-            chunks = [blobs[0], blobs[1], blobs[0], blobs[2], blobs[3], blobs[1]]
-            ref = store_blob(directory, encode({'chunks': chunks, 'chunkSize': 128, 'total': 128 * len(chunks)}), 5)
-            profile = directory / 'startup-pages.json'
-            # Pages 8 and 9 share chunk 4; chunks 1 and 5 share a digest. Chunk 3 is never touched.
-            profile.write_bytes(encode({'indexSha256': ref['sha256'], 'pageSize': 64, 'pages': [8, 9, 11, 2, 4]}))
-            limit = sum(chunk['size'] for chunk in blobs[:2])
-            with patch('index_runtime.PACK_BYTES', limit), patch('index_runtime.STARTUP_PROFILE', profile):
-                catalog = startup_chunk_catalog(directory, ref)
-                self.assertEqual(catalog, startup_chunk_catalog(directory, ref, verify_only=True))
-            self.assertEqual(catalog['indexSha256'], ref['sha256'])
-            self.assertEqual([p['chunks'] for p in catalog['packs']], [[4, 5], [2]])
-            for pack in catalog['packs']:
-                body = (directory / (pack['sha256'] + '.pack.bin')).read_bytes()
-                expected = b''.join((directory / (chunks[i]['sha256'] + '.gz.bin')).read_bytes()
-                                    for i in pack['chunks'])
-                self.assertEqual(body, expected)
-                self.assertEqual(len(body), pack['size'])
-                self.assertLessEqual(len(body), limit)
 
     def test_pack_and_reconstruct(self):
         with tempfile.TemporaryDirectory() as td:

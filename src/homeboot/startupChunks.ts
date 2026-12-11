@@ -1,12 +1,13 @@
-import type {CachedBlob, RuntimeBlob, RuntimeBlobCache, RuntimeBlobReader} from './indexedRuntime.ts'
+import type {CachedBlob, RuntimeBlob, RuntimeBlobCache, RuntimeBlobReader, StartupReference} from './indexedRuntime.ts'
 
 type Pack = {sha256:string; size:number; chunks:number[]}
 export type StartupChunkCatalog = {version:1; indexSha256:string; packs:Pack[]}
+export type StartupProgress = (progress:{loadedBytes:number; totalBytes:number; persistentBytesRead:number})=>void
 export type StartupDownload = {
   indices:readonly number[]
   catalog?:StartupChunkCatalog
   getPack?:(pack:Pick<Pack,'sha256'|'size'>, signal:AbortSignal, onBytes?:(received:number)=>void)=>Promise<Uint8Array<ArrayBuffer>>
-  onProgress?:(progress:{loadedBytes:number; totalBytes:number; persistentBytesRead:number})=>void
+  onProgress?:StartupProgress
 }
 
 async function checkBlob(ref:Pick<RuntimeBlob,'size'|'sha256'>,bytes:Uint8Array<ArrayBuffer>){
@@ -64,90 +65,133 @@ function validPacks(catalog:StartupChunkCatalog|undefined,indexHash:string,chunk
   if(!left.size)return catalog.packs
 }
 
-export async function loadStartupChunks(
-  options:StartupDownload, index:RuntimeBlob, chunks:RuntimeBlob[], get:RuntimeBlobReader, cache:RuntimeBlobCache|undefined,
-  signal:AbortSignal, packed:Map<string,Uint8Array<ArrayBuffer>>, persistentBytesRead:number,
+// Both layouts prepare immutable files into the same resident compressed cache. A
+// missing pack replaces its planned bytes with just the canonical files it covered.
+type StartupFile = {
+  ref:CachedBlob
+  read?:RuntimeBlobReader
+  verify?:(bytes:Uint8Array<ArrayBuffer>)=>Promise<void>
+  retain?:(bytes:Uint8Array<ArrayBuffer>)=>void
+  fallback?:()=>RuntimeBlob[]
+}
+export async function loadStartupFiles(
+  files:StartupFile[], index:RuntimeBlob, get:RuntimeBlobReader, cache:RuntimeBlobCache|undefined,
+  signal:AbortSignal, prepared:Map<string,Uint8Array<ArrayBuffer>>, persistentBytesRead:number,
+  onProgress?:StartupProgress, onFileReady?:(sha256:string)=>void,
+  sharedRead?:(ref:RuntimeBlob,read:RuntimeBlobReader)=>ReturnType<typeof readVerifiedBlob>,
 ){
-  const seen=new Map<string,RuntimeBlob>(),unique=new Set<number>()
-  let totalBytes=index.size
-  for(const i of options.indices){
-    if(!Number.isSafeInteger(i)||i<0||i>=chunks.length)throw Error('Invalid Pwndbg startup chunk index.')
-    const chunk=chunks[i]
-    const previous=seen.get(chunk.sha256)
-    if(previous){
-      if(previous.size!==chunk.size||previous.rawSize!==chunk.rawSize)throw Error('Inconsistent Pwndbg chunk metadata.')
-    }else{
-      seen.set(chunk.sha256,chunk);unique.add(i);totalBytes+=chunk.size
-    }
-  }
-  if(totalBytes>512*1024**2)throw Error('The compressed Pwndbg startup files exceed the 512 MiB session limit.')
-  let loaded=index.size,displayed=loaded
-  const inflight=new Map<string,number>()
+  const replacements=new Map<string,RuntimeBlob>(),inflight=new Map<string,number>()
+  let total=index.size+files.reduce((sum,file)=>sum+file.ref.size,0),loaded=index.size,displayed=loaded
   function progress(){
     signal.throwIfAborted()
-    if(!options.onProgress)return
+    if(total>512*1024**2)throw Error('The compressed Pwndbg startup files exceed the 512 MiB session limit.')
+    if(!onProgress)return
     let current=loaded
     for(const bytes of inflight.values())current+=bytes
-    // An unsuccessful pack may fall back to its smaller chunks. Count each byte once,
-    // and reserve completion for the last verified, retained chunk.
-    displayed=Math.max(displayed,loaded===totalBytes?totalBytes:Math.min(current,totalBytes-1))
-    options.onProgress({loadedBytes:displayed,totalBytes,persistentBytesRead})
+    displayed=loaded===total?total:Math.min(total-1,Math.max(displayed,current))
+    onProgress({loadedBytes:displayed,totalBytes:total,persistentBytesRead})
   }
-  async function loadChunk(i:number){
-    const ref=chunks[i]
-    const {bytes,persistent}=await readVerifiedBlob(ref,get,signal,cache)
-    signal.throwIfAborted()
-    packed.set(ref.sha256,bytes)
-    loaded+=ref.size
-    if(persistent)persistentBytesRead+=ref.size
-    progress()
-  }
-  const getPack=options.getPack
-  async function loadPack(pack:Pack,fetchPack:NonNullable<StartupDownload['getPack']>){
-    const ref:CachedBlob={sha256:pack.sha256,size:pack.size,rawSize:pack.size,kind:'pack'}
-    const read:RuntimeBlobReader=(_,abort)=>fetchPack(pack,abort,received=>{
+  async function load(file:StartupFile){
+    const {ref}=file,id=ref.sha256
+    const read:RuntimeBlobReader=(blob,abort)=>(file.read??get)(blob,abort,received=>{
       if(signal.aborted||!Number.isFinite(received))return
-      inflight.set(pack.sha256,Math.max(0,Math.min(received,pack.size)));progress()
+      inflight.set(id,Math.max(0,Math.min(received,ref.size)));progress()
     })
-    async function checkChunks(bytes:Uint8Array<ArrayBuffer>){
-      let offset=0
-      for(const i of pack.chunks){
-        signal.throwIfAborted()
-        const chunk=chunks[i]
-        await checkBlob(chunk,bytes.subarray(offset,offset+chunk.size))
-        offset+=chunk.size
-      }
-    }
     let result
     try{
-      result=await readVerifiedBlob(ref,read,signal,cache,checkChunks)
-    }catch{
-      inflight.delete(pack.sha256)
+      result=await (sharedRead?sharedRead(ref,read):readVerifiedBlob(ref,read,signal,cache,file.verify))
+    }catch(error){
+      inflight.delete(id)
       signal.throwIfAborted()
-      // Missing packs during a rollout can be reconstructed from their canonical files.
-      for(const i of pack.chunks)await loadChunk(i)
+      if(!file.fallback)throw error
+      total-=ref.size
+      for(const replacement of file.fallback()){
+        if(!prepared.has(replacement.sha256)&&!replacements.has(replacement.sha256)){
+          replacements.set(replacement.sha256,replacement)
+          total+=replacement.size
+        }
+      }
+      progress()
       return
     }
     signal.throwIfAborted()
-    let offset=0
-    for(const i of pack.chunks){
-      const chunk=chunks[i]
-      packed.set(chunk.sha256,result.bytes.subarray(offset,offset+chunk.size))
-      offset+=chunk.size
-    }
-    inflight.delete(pack.sha256)
-    loaded+=pack.size
-    if(result.persistent)persistentBytesRead+=pack.size
+    if(file.retain)file.retain(result.bytes)
+    else prepared.set(ref.sha256,result.bytes)
+    onFileReady?.(ref.sha256)
+    inflight.delete(id)
+    loaded+=ref.size
+    if(result.persistent)persistentBytesRead+=ref.size
     progress()
   }
-  const packs=getPack&&validPacks(options.catalog,index.sha256,chunks,unique)
-  const jobs=packs&&getPack?packs.map(pack=>()=>loadPack(pack,getPack)):Array.from(unique,i=>()=>loadChunk(i))
-  let next=0
-  async function worker(){
-    while(next<jobs.length){signal.throwIfAborted();await jobs[next++]()}
-  }
   progress()
-  await Promise.all(Array.from({length:Math.min(4,jobs.length)},worker))
+  async function run(batch:StartupFile[]){
+    let next=0
+    async function worker(){
+      while(next<batch.length){signal.throwIfAborted();await load(batch[next++])}
+    }
+    await Promise.all(Array.from({length:Math.min(4,batch.length)},worker))
+  }
+  await run(files)
+  const recovery:StartupFile[]=[]
+  for(const ref of replacements.values()){
+    // A successful page pack can also be an entire canonical block.
+    if(prepared.has(ref.sha256)){total-=ref.size;progress()}
+    else recovery.push({ref})
+  }
+  await run(recovery)
   signal.throwIfAborted()
-  return {totalBytes,persistentBytesRead}
+  return {totalBytes:total,persistentBytesRead}
+}
+
+export function startupChunkFiles(options:StartupDownload,index:RuntimeBlob,chunks:RuntimeBlob[],prepared:Map<string,Uint8Array<ArrayBuffer>>,signal:AbortSignal):StartupFile[]{
+  const seen=new Map<string,RuntimeBlob>(),unique=new Set<number>()
+  for(const i of options.indices){
+    if(!Number.isSafeInteger(i)||i<0||i>=chunks.length)throw Error('Invalid Pwndbg startup chunk index.')
+    const chunk=chunks[i],previous=seen.get(chunk.sha256)
+    if(previous){
+      if(previous.size!==chunk.size||previous.rawSize!==chunk.rawSize)throw Error('Inconsistent Pwndbg chunk metadata.')
+    }else{seen.set(chunk.sha256,chunk);unique.add(i)}
+  }
+  const getPack=options.getPack
+  const packs=getPack&&validPacks(options.catalog,index.sha256,chunks,unique)
+  if(!getPack||!packs)return Array.from(seen.values(),ref=>({ref}))
+  return packs.map(pack=>{
+    const members=pack.chunks.map(i=>chunks[i])
+    return {
+      ref:{sha256:pack.sha256,size:pack.size,rawSize:pack.size,kind:'pack'},
+      read:(_,abort,onBytes)=>getPack(pack,abort,onBytes),
+      verify:async bytes=>{
+        let offset=0
+        for(const chunk of members){
+          signal.throwIfAborted()
+          await checkBlob(chunk,bytes.subarray(offset,offset+chunk.size))
+          offset+=chunk.size
+        }
+      },
+      retain:bytes=>{
+        let offset=0
+        for(const chunk of members){
+          prepared.set(chunk.sha256,bytes.subarray(offset,offset+chunk.size))
+          offset+=chunk.size
+        }
+      },
+      fallback:()=>members,
+    }
+  })
+}
+
+export function startupPageFiles(packs:StartupReference['packs'],pageSize:number,chunkSize:number,chunks:RuntimeBlob[],unavailable:Set<string>):StartupFile[]{
+  return packs.map(pack=>({
+    ref:pack,
+    fallback:()=>{
+      unavailable.add(pack.sha256)
+      const members=new Set<RuntimeBlob>()
+      for(const page of pack.pages){
+        const first=Math.floor(page*pageSize/chunkSize)
+        const end=Math.min(chunks.length,Math.ceil((page+1)*pageSize/chunkSize))
+        for(let i=first;i<end;i++)members.add(chunks[i])
+      }
+      return [...members]
+    },
+  }))
 }

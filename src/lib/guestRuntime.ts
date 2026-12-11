@@ -1,6 +1,7 @@
 import type {CreateKernelOptions,FsSource,MountOptions,Mount} from 'unkernel'
 type Child = {
   readonly pid?:number
+  kill?(signal?:string):void
   stdin: WritableStream<Uint8Array>
   stdout: ReadableStream<Uint8Array>
   stderr: ReadableStream<Uint8Array>

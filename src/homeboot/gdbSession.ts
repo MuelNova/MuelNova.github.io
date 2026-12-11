@@ -35,7 +35,14 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
   external.throwIfAborted()
   if(standby&&!daemon)throw Error('Prewarming requires a running site.')
   const life=new AbortController(),signal=life.signal
-  const wait=<T,>(p:Promise<T>,ms=60_000)=>bounded(p,signal,ms,'Debugger timed out.')
+  let pendingFiles:Promise<void>|undefined,guestStage:StartupUpdate|undefined
+  function wait<T>(p:Promise<T>,ms=60_000){
+    if(!pendingFiles)return bounded(p,signal,ms,'Debugger timed out.')
+    // HTTP requests own their stall timeouts. Guest work may be blocked on
+    // an active download; start its ordinary deadline once the files are ready.
+    const deadline=pendingFiles.then(()=>bounded(p,signal,ms,'Debugger timed out.'))
+    return bounded(Promise.race([p,deadline]),signal)
+  }
   let vm:VM|undefined,mi:ReturnType<typeof createMi>|undefined,state=emptyGdbState()
   let memoryExpr='&page',regNames:string[]=[],ready=false,refreshId=0,seenStop=0
   const listeners=new Set<{stopOnly:boolean;resolve:()=>void;reject:(e:unknown)=>void}>()
@@ -78,8 +85,8 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     // response. Flush accumulated lines with the next state change or frame.
     logTimer??=setTimeout(()=>{logTimer=undefined;patch({})},32)
   }
-  function stopTransport(){if(signal.aborted)return;life.abort();external.removeEventListener('abort',close);unsubscribe?.();for(const l of listeners)l.reject(signal.reason);listeners.clear();mi?.close();if(vm&&!daemon)shut(vm)}
-  function fail(e:unknown){if(!signal.aborted){if(!parked)patch({status:'error',error:msg(e),busy:false,livePageHex:null});stopTransport()}}
+  function stopTransport(reason?:unknown){if(signal.aborted)return;life.abort(reason);external.removeEventListener('abort',close);unsubscribe?.();for(const l of listeners)l.reject(signal.reason);listeners.clear();mi?.close();if(vm&&!daemon)shut(vm)}
+  function fail(e:unknown){if(!signal.aborted){if(!parked)patch({status:'error',error:msg(e),busy:false,livePageHex:null});stopTransport(e)}}
   // Final disposal is distinct from the panel's normal Detach. No restart is
   // allowed after this point, and a borrowed site kernel remains alive.
   function close():Promise<void>{
@@ -97,8 +104,8 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     return closing
   }
   external.addEventListener('abort',close,{once:true})
-  const ask=(cmd:string)=>mi!.request(cmd,90_000)
-  const cli=(cmd:string,timeoutMs=90_000)=>mi!.request('-interpreter-exec console '+quote(cmd),timeoutMs)
+  const ask=(cmd:string)=>mi!.request(cmd,90_000,pendingFiles)
+  const cli=(cmd:string,timeoutMs=90_000)=>mi!.request('-interpreter-exec console '+quote(cmd),timeoutMs,pendingFiles)
   const readPrompt=async()=>normalizeGdbPrompt(str((await ask('-gdb-show prompt')).data.value)).trimEnd()
   let pointsRevision=0,pointsReadRevision=-1,mutationRevision=0,cachedPoints:GdbState['breakpoints']=[]
   let registerIds:number[]=[]
@@ -303,6 +310,10 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
   const estimateFiles=createFileTimeEstimate()
   function report(event:StartupUpdate){
     if(signal.aborted||state.status!=='loading')return
+    if(pendingFiles&&event.stage&&event.stage!=='download'){
+      guestStage=event
+      event={lines:event.lines}
+    }
     if(event.lines?.length){bootLog=bootLog.concat(event.lines).slice(-48)}
     if(event.stage!==undefined||event.detail!==undefined||event.loadedBytes!==undefined){
       // Byte callbacks can arrive many times in one paint. Always publish a
@@ -344,6 +355,13 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     // The loader times out stalled HTTP requests; active transfers can take minutes.
     const assets=await bounded(daemon?daemon.getAssets(load,report):load(signal,report),signal),{sdk,elf,source}=assets
     const indexed=assets.variant==='indexed',portable=assets.variant==='portable'
+    if(assets.variant==='indexed'&&assets.startupReady){
+      pendingFiles=assets.startupReady
+      void pendingFiles.then(()=>{
+        pendingFiles=undefined
+        if(guestStage)report(guestStage)
+      },fail)
+    }
     patch({source,startAt})
     if(!daemon){
       const support=await wait(sdk.checkSupport())
@@ -401,7 +419,12 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     }
     reportDebuggerProgress()
     if(assets.variant==='indexed'&&!assets.hasPreparedStartup)startupStatsTimer=setInterval(reportDebuggerProgress,500)
-    const child=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}),90_000)
+    const {child,stopLaunch}=await wait(kernel.spawn('/bin/env',gdbLaunchCommand(root,assets.variant==='indexed'?assets.indexSha256:undefined),{pty:false}).then(child=>{
+      const stopLaunch=()=>{try{child.kill?.()}catch{ /* The launcher may already have exited. */ }}
+      if(signal.aborted){stopLaunch();signal.throwIfAborted()}
+      signal.addEventListener('abort',stopLaunch,{once:true})
+      return {child,stopLaunch}
+    }),90_000)
     void child.ended.catch(()=>{})
     mi=createMi(child,{onRecord:r=>{
       if(r.text && state.status==='loading')report({lines:r.text.trimEnd().split('\n').filter(Boolean).map(v=>'[gdb] '+v)})
@@ -409,7 +432,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     },onClose:e=>{if(!closing&&!retiring)fail(e)}})
     // Initialize the real extension before GDB takes control of the site.
     // If it fails the page keeps running and no bare prompt is published.
-    await mi.request('-gdb-set pagination off',300_000);await ask('-gdb-set confirm off')
+    await mi.request('-gdb-set pagination off',300_000,pendingFiles);await ask('-gdb-set confirm off')
     startingPlugin=true
     reportDebuggerProgress()
     let prompt:string
@@ -419,6 +442,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       await cli("python import sys, gdb; assert 'pwndbg' in sys.modules, 'Pwndbg did not load'; gdb.execute('help telescope', to_string=True); gdb.execute('help context', to_string=True)")
       prompt=await readPrompt()
       if(!/pwndbg/i.test(prompt))throw Error('The Pwndbg prompt was not initialized.')
+      if(pendingFiles)await bounded(pendingFiles,signal)
       patch({prompt,pluginStatus:'ready'})
     }catch(error){
       if(signal.aborted)throw error
@@ -432,6 +456,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     await ask('-gdb-set startup-with-shell off')
     await ask('-gdb-set disable-randomization off')
     stopStartupStats()
+    signal.removeEventListener('abort',stopLaunch)
     if(standby){
       // No inferior has been selected. Leave the verified MI child asleep on
       // its input pipe. The first foreground request takes the existing
@@ -550,5 +575,5 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
         }
       })}
     }
-  }catch(e){if(!signal.aborted)fail(e);throw e}
+  }catch(e){if(!signal.aborted)fail(e);throw signal.reason??e}
 }

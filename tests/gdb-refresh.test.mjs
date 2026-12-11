@@ -121,6 +121,7 @@ async function fixture(startAt='entry',borrow=false,options={}) {
       if(path==='/var/www/zm.md'){setTimeout(()=>void publish(),0);return {pid,ended:new Promise(()=>{})}}
       debuggers++
       return {
+      kill:options.killDebugger,
       stdout:new ReadableStream({start(c){output=c}}),
       stderr:new ReadableStream(),
       stdin:new WritableStream({write(chunk){reply(decoder.decode(chunk))}}),
@@ -132,14 +133,17 @@ async function fixture(startAt='entry',borrow=false,options={}) {
   const daemon={vm,signal:life.signal,pid,frameHex:page.toString('hex'),setPid(next){this.pid=next},
     subscribe(fn){listener=fn;return ()=>{listener=undefined}},
     getAssets(loader,report){return loader(life.signal,report)},async attachRuntime(){}}
-  const loader=async()=>({
-    ...(indexSha256?{variant:'indexed',indexSha256,stats:{bytesLoaded:0,chunksLoaded:0},interp:'/lib/ld.so',runtimeFs:{}}:{overlay:new Uint8Array()}),
-    elf:new Uint8Array(),source:'\n'.repeat(30),
-    sdk:{checkSupport:async()=>({ok:true}),createKernel:async o=>{display=o.mounts['/display'].fs;assert.ok(o.mounts['/assets']['zm.md']);assert.ok(o.mounts['/assets']['pwndbg-bootstrap.py']);return vm}}
-  })
+  const loader=async(_signal,report)=>{
+    options.onLoad?.(report)
+    return {
+      ...(indexSha256?{variant:'indexed',indexSha256,startupReady:options.startupReady,hasPreparedStartup:!!options.startupReady,stats:{bytesLoaded:0,chunksLoaded:0},interp:'/lib/ld.so',runtimeFs:{}}:{overlay:new Uint8Array()}),
+      elf:new Uint8Array(),source:'\n'.repeat(30),
+      sdk:{checkSupport:async()=>({ok:true}),createKernel:async o=>{display=o.mounts['/display'].fs;assert.ok(o.mounts['/assets']['zm.md']);assert.ok(o.mounts['/assets']['pwndbg-bootstrap.py']);return vm}}
+    }
+  }
   const open=()=>openGdbSession(life.signal,s=>{
     state=s;renders++
-    events.push({status:s.status,plugin:s.pluginStatus,prompt:s.prompt,busy:s.busy})
+    events.push({status:s.status,plugin:s.pluginStatus,prompt:s.prompt,busy:s.busy,stage:s.startup.stage,loadedBytes:s.startup.loadedBytes})
   },loader,startAt,borrow?daemon:undefined,standby)
   const session=await open()
   return {session,requests,setBreakFile(file){breakFile=file},get activations(){return activationCount},
@@ -510,4 +514,40 @@ test('disposing an unused standby exits the debugger once without detaching or t
     assert.ok(!t.requests.some(c=>c.startsWith('-target-attach')||c==='-target-detach'||c==='-exec-run'))
     assert.equal(t.shuts,0)
   }finally{t.close()}
+})
+
+test('streaming launches the plugin while files arrive and holds the prompt until verification',async()=>{
+  const events=[],files=Promise.withResolvers(),entered=Promise.withResolvers()
+  let emit,finish
+  const opening=fixture('attach',true,{indexSha256:auditedGdbIndex,events,startupReady:files.promise,
+    onLoad(report){emit=report;emit({stage:'download',loadedBytes:2,totalBytes:8})},
+    holdImport(done){finish=done;entered.resolve()},
+  })
+  await entered.promise
+  assert.equal(events.filter(e=>e.status).at(-1).stage,'download')
+  assert.equal(events.filter(e=>e.status).at(-1).loadedBytes,2)
+  finish()
+  await new Promise(r=>setImmediate(r))
+  assert.ok(events.some(e=>e.cmd==='-gdb-show prompt'),'plugin finished before the startup packs')
+  assert.ok(!events.some(e=>e.prompt||e.cmd?.startsWith('-target-attach')))
+  emit({stage:'download',loadedBytes:8,totalBytes:8});files.resolve()
+  const session=await opening
+  try{
+    const shown=events.filter(e=>e.status).map(e=>e.stage)
+    assert.ok(shown.lastIndexOf('pwndbg')>shown.lastIndexOf('download'))
+    assert.equal(session.state.pluginStatus,'ready')
+  }finally{session.close()}
+})
+
+test('failure of a streamed file retires the starting debugger without attaching to the page',async()=>{
+  const events=[],files=Promise.withResolvers(),entered=Promise.withResolvers()
+  let killed=0
+  const opening=fixture('attach',true,{indexSha256:auditedGdbIndex,events,startupReady:files.promise,
+    holdImport(){entered.resolve()},killDebugger(){killed++},
+  })
+  await entered.promise
+  files.reject(Error('unavailable startup file'))
+  await assert.rejects(opening,/unavailable startup file/)
+  assert.equal(killed,1)
+  assert.ok(!events.some(e=>e.prompt||e.cmd?.startsWith('-target-attach')))
 })

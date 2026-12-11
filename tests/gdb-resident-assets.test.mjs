@@ -104,13 +104,42 @@ function hostedFixture(t,{withCatalog=true,knownIndex=true}={}){
     t.after(()=>life.abort())
     return loadGdbAssets(life.signal,report,resident)
   }
-  return {start,index,chunks,pack,packUrl,calls,served,stored,cache,total:index.bytes.length+bytes.length}
+  return {start,index,chunks,pack,packUrl,calls,served,stored,cache,manifest,total:index.bytes.length+bytes.length}
 }
 
 async function readFile(runtime,path){
   const file=runtime.runtimeFs.open(path,{read:true})
   return Buffer.from(await file.read(0,4)).toString()
 }
+
+test('hosted page packs use the map pinned by the build and survive a fresh session',async t=>{
+  const f=hostedFixture(t)
+  const file=gzipFile('GDB!late')
+  f.served.set(file.url,file.bytes)
+  const pages={version:1,indexSha256:f.index.ref.sha256,pageSize:32768,packs:[{...file.ref,pages:[0]}]}
+  f.manifest.startup=pages
+  const key='__ZM_STARTUP_PACKS_SHA256__',previous=Object.getOwnPropertyDescriptor(globalThis,key)
+  Object.defineProperty(globalThis,key,{configurable:true,value:digest(JSON.stringify(pages))})
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key]})
+
+  const events=[],first=await f.start(event=>events.push(event))
+  await first.startupReady
+  assert.ok(first.hasPreparedStartup&&first.hasStartupPages)
+  assert.equal(await readFile(first,'/late'),'late')
+  assert.deepEqual(f.calls,[manifestUrl,f.index.url,file.url])
+  assert.equal(events.at(-1).loadedBytes,f.index.ref.size+file.ref.size)
+  first.runtimeFs.close()
+  f.calls.length=0
+  const warm=await f.start()
+  await warm.startupReady
+  assert.deepEqual(f.calls,[manifestUrl])
+
+  f.manifest.startup={...pages,packs:[{...pages.packs[0],pages:[1]}]}
+  f.calls.length=0
+  const mismatched=await f.start()
+  assert.equal(mismatched.hasStartupPages,false)
+  assert.deepEqual(f.calls,[manifestUrl,f.packUrl])
+})
 
 test('hosted startup streams progress for the selected working set and loads other files on first read',{timeout:5000},async t=>{
   const f=hostedFixture(t)

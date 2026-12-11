@@ -229,6 +229,180 @@ test('four startup pack requests can overlap, join real reads and abort together
   assert.equal(active.length,4)
 })
 
+test('compact preload streams byte progress, keeps the profile resident, and reuses cached packs on refresh',async()=>{
+  const f=pageFixture(),disk=new Map(),progress=[]
+  const total=f.ref.index.size+f.startup.packs.reduce((n,p)=>n+p.size,0)
+  const options={
+    startup:f.startup,prepareStartupPages:{onProgress:event=>progress.push(event)},
+    cacheBytes:0,compressedCacheBytes:0,
+    blobCache:{read:async b=>disk.get(b.sha256),write:async(b,data)=>disk.set(b.sha256,data.slice())},
+  }
+  const gate=Promise.withResolvers(),transferred=Promise.withResolvers()
+  const cold=openIndexedRuntime(f.ref,async(blob,abort,onBytes)=>{
+    const bytes=await f.get(blob)
+    if(onBytes){
+      onBytes(Math.floor(blob.size/2))
+      onBytes(blob.size)
+      transferred.resolve()
+      await gate.promise
+      abort.throwIfAborted()
+    }
+    return bytes
+  },new AbortController().signal,options)
+  await Promise.race([transferred.promise,cold.then(()=>assert.fail('Compact preload completed before verification'))])
+  assert.ok(progress.some(p=>p.loadedBytes>f.ref.index.size))
+  assert.ok(progress.every(p=>p.loadedBytes<total))
+  gate.resolve()
+  const first=await cold
+  assert.deepEqual(f.reads.slice(1).sort(),f.startup.packs.map(p=>p.sha256).sort())
+  f.reads.length=0
+  for(const run of [first,undefined]){
+    const runtime=run??await openIndexedRuntime(f.ref,f.get,new AbortController().signal,options)
+    assert.ok(runtime.hasPreparedStartup&&runtime.hasStartupPages)
+    assert.equal(runtime.stats.bytesLoaded,total)
+    assert.deepEqual(progress.at(-1),{loadedBytes:total,totalBytes:total,persistentBytesRead:run?0:total})
+    await runtime.prefetchStartupPages()
+    const file=runtime.runtimeFs.open('/all',flags)
+    for(const page of [2,0,3,5,0]){
+      assert.deepEqual(Buffer.from(await file.read(page*pageSize,3)),f.data.subarray(page*pageSize,page*pageSize+3))
+    }
+    assert.deepEqual(f.reads,[])
+    runtime.runtimeFs.close()
+  }
+})
+
+test('failed compact packs share just their canonical fallback blocks before reporting ready',async()=>{
+  const f=pageFixture([[0],[1],[4]]),progress=[]
+  const [missing,corrupt,last]=f.startup.packs
+  f.blobs.delete(missing.sha256)
+  f.blobs.get(corrupt.sha256)[0]^=1
+  const runtime=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,{
+    startup:f.startup,prepareStartupPages:{onProgress:event=>progress.push(event)},cacheBytes:0,compressedCacheBytes:0,
+  })
+  const expected=[f.ref.index.sha256,missing.sha256,corrupt.sha256,last.sha256,f.chunks[0].sha256]
+  assert.deepEqual(f.reads.sort(),expected.sort())
+  const total=f.ref.index.size+last.size+f.chunks[0].size
+  assert.deepEqual(progress.at(-1),{loadedBytes:total,totalBytes:total,persistentBytesRead:0})
+  assert.ok(progress.slice(0,-1).every(p=>p.loadedBytes<p.totalBytes))
+  assert.equal(runtime.stats.bytesLoaded,total)
+  f.reads.length=0;f.blobs.clear()
+  const file=runtime.runtimeFs.open('/all',flags)
+  for(const page of [0,1,4]){
+    assert.deepEqual(Buffer.from(await file.read(page*pageSize,8)),f.data.subarray(page*pageSize,page*pageSize+8))
+  }
+  assert.deepEqual(f.reads,[])
+  runtime.runtimeFs.close()
+})
+
+test('eager mode uses ordinary demand reads when the page map does not match the index',async()=>{
+  const f=pageFixture()
+  f.startup.indexSha256='0'.repeat(64)
+  const r=await openIndexedRuntime(f.ref,f.get,new AbortController().signal,{startup:f.startup,prepareStartupPages:{}})
+  assert.equal(r.hasPreparedStartup,false)
+  assert.deepEqual(f.reads,[f.ref.index.sha256])
+  assert.deepEqual(Buffer.from(await r.runtimeFs.open('/all',flags).read(0,9)),f.data.subarray(0,9))
+  assert.deepEqual(f.reads,[f.ref.index.sha256,f.chunks[0].sha256])
+  r.runtimeFs.close()
+})
+
+test('verified pages and unprofiled demand reads can finish while four shared startup slots stay occupied',async t=>{
+  const f=pageFixture([[0],[1],[2],[3],[5]]),life=new AbortController()
+  t.after(()=>life.abort())
+  const gates=new Map(f.startup.packs.map(p=>[p.sha256,Promise.withResolvers()]))
+  const urgent=f.chunks[2],urgentStart=Promise.withResolvers(),urgentGate=Promise.withResolvers()
+  const started=[],progress=[]
+  let active=0,peak=0
+  const runtime=await openIndexedRuntime(f.ref,async(blob,signal)=>{
+    if(blob.sha256===f.ref.index.sha256)return f.get(blob)
+    started.push(blob.sha256);peak=Math.max(peak,++active)
+    try{
+      if(blob.sha256===urgent.sha256){urgentStart.resolve();await urgentGate.promise}
+      else await gates.get(blob.sha256).promise
+      signal.throwIfAborted()
+      return await f.get(blob)
+    }finally{active--}
+  },life.signal,{
+    startup:f.startup,prepareStartupPages:{overlap:true,onProgress:p=>progress.push(p)},
+  })
+  assert.ok(runtime.startupReady)
+  assert.deepEqual(started,f.startup.packs.slice(0,4).map(p=>p.sha256))
+  const file=runtime.runtimeFs.open('/all',flags)
+  const lastPage=file.read(5*pageSize,1),unprofiled=file.read(4*pageSize,1)
+  const firstPage=file.read(0,4)
+  assert.equal(started.length,4,'demand cannot start a fifth simultaneous request')
+  gates.get(f.startup.packs[0].sha256).resolve()
+  assert.deepEqual(Buffer.from(await firstPage),f.data.subarray(0,4))
+  await urgentStart.promise
+  assert.equal(started.length,5)
+  assert.equal(started[4],urgent.sha256,'unprofiled demand got the first free slot')
+  urgentGate.resolve()
+  assert.deepEqual(Buffer.from(await unprofiled),f.data.subarray(4*pageSize,4*pageSize+1))
+  assert.ok(progress.at(-1).loadedBytes<progress.at(-1).totalBytes)
+  for(const g of gates.values())g.resolve()
+  await runtime.startupReady
+  assert.deepEqual(Buffer.from(await lastPage),f.data.subarray(5*pageSize,5*pageSize+1))
+  assert.equal(peak,4)
+  assert.deepEqual(started,[...f.startup.packs.slice(0,4).map(p=>p.sha256),urgent.sha256,f.startup.packs[4].sha256])
+  const profileBytes=f.ref.index.size+f.startup.packs.reduce((n,p)=>n+p.size,0)
+  assert.equal(progress.at(-1).totalBytes,profileBytes)
+  assert.equal(runtime.stats.bytesLoaded,profileBytes+urgent.size,'stats include the additional guest read exactly once')
+})
+
+test('an early demand for a block also used in pack recovery is verified and counted once',async()=>{
+  const f=pageFixture([[0],[4]]),missing=f.startup.packs[0],gate=Promise.withResolvers()
+  const r=await openIndexedRuntime(f.ref,async ref=>{
+    if(ref.sha256===missing.sha256){await gate.promise;throw Error('Unavailable optional pack')}
+    return f.get(ref)
+  },new AbortController().signal,{startup:f.startup,prepareStartupPages:{overlap:true}})
+  const file=r.runtimeFs.open('/all',flags)
+  assert.deepEqual(Buffer.from(await file.read(pageSize,4)),f.data.subarray(pageSize,pageSize+4))
+  gate.resolve()
+  await r.startupReady
+  assert.deepEqual(Buffer.from(await file.read(0,8)),f.data.subarray(0,8))
+  assert.equal(f.reads.filter(id=>id===f.chunks[0].sha256).length,1)
+  const packedBytes=f.startup.packs[1].size+f.chunks[0].size
+  assert.equal(r.stats.chunksLoaded,2)
+  assert.equal(r.stats.bytesLoaded,f.ref.index.size+packedBytes)
+  assert.equal(r.stats.compressedCachedBytes,packedBytes)
+  r.runtimeFs.close()
+})
+
+test('closing overlapped preparation immediately rejects the readiness promise and waiting reads',async()=>{
+  const f=pageFixture(),gate=Promise.withResolvers()
+  const r=await openIndexedRuntime(f.ref,(blob,signal)=>blob.sha256===f.ref.index.sha256?f.get(blob)
+    :gate.promise.then(()=>{signal.throwIfAborted();return f.get(blob)}),new AbortController().signal,{
+    startup:f.startup,prepareStartupPages:{overlap:true},
+  })
+  const reading=r.runtimeFs.open('/all',flags).read(0,2)
+  r.runtimeFs.close()
+  try{
+    await Promise.all([assert.rejects(r.startupReady,{name:'AbortError'}),assert.rejects(reading,{name:'AbortError'})])
+    assert.deepEqual(f.reads,[f.ref.index.sha256])
+  }finally{gate.resolve()}
+})
+
+test('a failed early page read joins canonical recovery and reports an unrecoverable error to all waiters',async()=>{
+  for(const failCanonical of [false,true]){
+    const f=pageFixture([[0,2],[4]]),life=new AbortController(),gate=Promise.withResolvers()
+    const pack=f.startup.packs[0]
+    const r=await openIndexedRuntime(f.ref,async ref=>{
+      if(ref.sha256===pack.sha256){await gate.promise;throw Error('Pack unavailable')}
+      if(failCanonical&&ref.sha256===f.chunks[0].sha256)throw Error('Canonical block unavailable')
+      return f.get(ref)
+    },life.signal,{startup:f.startup,prepareStartupPages:{overlap:true}})
+    const file=r.runtimeFs.open('/all',flags),reading=file.read(0,9)
+    gate.resolve()
+    if(failCanonical){
+      await Promise.all([assert.rejects(r.startupReady,/Canonical block unavailable/),assert.rejects(reading,/Canonical block unavailable/)])
+      await assert.rejects(file.read(0,1),/Canonical block unavailable/)
+    }else{
+      await r.startupReady
+      assert.deepEqual(Buffer.from(await reading),f.data.subarray(0,9))
+    }
+    life.abort()
+  }
+})
+
 function startupChunkFixture(texts=['abcd','efgh','abcd','ijkl'],layout=[[0,2],[1,3,4,6]]) {
   const f=fixture(texts)
   const contents=Buffer.concat(['0123','4567','89ab',...texts].map(text=>Buffer.from(text)))

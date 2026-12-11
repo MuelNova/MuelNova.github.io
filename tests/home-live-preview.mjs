@@ -520,7 +520,7 @@ async function exercise(){
   await until(()=>ready() && /type\s*=\s*struct Page/.test(afterCommand('ptype page')) && /projects\[12\]/.test(afterCommand('ptype page')))
   await sidebar(true)
   expand(one('.gd-inspect-tools'))
-  assert.ok(one('.gd-code')?.textContent.includes('draw_page'))
+  await until(()=>one('.gd-code')?.textContent.includes('draw_page'))
   checkPrompt()
   await command('break draw_about')
   await until(()=>one('.gd-gutter[aria-pressed=true]'))

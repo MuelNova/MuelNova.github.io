@@ -54,15 +54,19 @@ test('fresh site stages the mounted ELF and source in the web root and only crea
   assert.deepEqual(calls,[['sh','-ec',plan.join('; ')],['/var/www/zm.md',[],{pty:false}]])
 })
 
-test('reopening during asset preparation joins one transfer at its current byte count',async()=>{
+async function runningSite(mount){
   let display
-  const vm={stop(){},async exec(){return {exitCode:0,stdout:'',stderr:''}},async spawn(){
+  const vm={stop(){},mount,async exec(){return {exitCode:0,stdout:'',stderr:''}},async spawn(){
     const f=display.open('/frame',{write:true})
     f.write(0,new Uint8Array(SITE_FRAME_BYTES));f.close()
     return {pid:8,ended:new Promise(()=>{})}
   }}
   const sdk={async checkSupport(){return {ok:true,problems:[]}},async createKernel(opts){display=opts.mounts['/display'].fs;return vm}}
-  const site=await startSiteDaemon(new AbortController().signal,()=>{},async()=>({sdk,source:'',elf:new Uint8Array()}))
+  return startSiteDaemon(new AbortController().signal,()=>{},async()=>({sdk,source:'',elf:new Uint8Array()}))
+}
+
+test('reopening during asset preparation joins one transfer at its current byte count',async()=>{
+  const site=await runningSite()
   try{
     const gate=Promise.withResolvers(),old=[],next=[]
     let emit,calls=0
@@ -76,4 +80,38 @@ test('reopening during asset preparation joins one transfer at its current byte 
     assert.equal(await first,await second)
     assert.deepEqual(old,[30]);assert.deepEqual(next,[30,90]);assert.equal(calls,1)
   }finally{site.close()}
+})
+
+test('a streaming mount forwards download progress after open and is replaced on failure',async()=>{
+  const mounted=[],unmounted=[]
+  const finishUnmount=Promise.withResolvers()
+  const site=await runningSite(async(_path,fs)=>{
+    mounted.push(fs)
+    return {async unmount(){unmounted.push(fs);await finishUnmount.promise}}
+  })
+  try{
+    const gate=Promise.withResolvers(),old=[],recent=[]
+    const first={variant:'indexed',runtimeFs:{},startupReady:gate.promise}
+    const next={variant:'indexed',runtimeFs:{}}
+    let report,loads=0
+    const loader=async(_signal,notify)=>{report=notify;return ++loads===1?first:next}
+    await site.getAssets(loader,e=>old.push(e.loadedBytes))
+    await site.attachRuntime(first)
+    report({stage:'download',loadedBytes:3,totalBytes:9})
+    assert.equal(await site.getAssets(loader,e=>recent.push(e.loadedBytes)),first)
+    report({stage:'download',loadedBytes:6,totalBytes:9})
+    assert.deepEqual(old,[3]);assert.deepEqual(recent,[3,6])
+    gate.reject(Error('damaged runtime'))
+    await assert.rejects(gate.promise,/damaged runtime/)
+    assert.equal(await site.getAssets(loader),next)
+    const retried=site.attachRuntime(next)
+    await new Promise(r=>setImmediate(r))
+    assert.deepEqual(unmounted,[first.runtimeFs])
+    assert.deepEqual(mounted,[first.runtimeFs])
+    finishUnmount.resolve();await retried
+    assert.deepEqual(mounted,[first.runtimeFs,next.runtimeFs])
+    await assert.rejects(site.attachRuntime(first),/damaged runtime/)
+    await site.attachRuntime(next)
+    assert.equal(mounted.length,2)
+  }finally{finishUnmount.resolve();site.close()}
 })

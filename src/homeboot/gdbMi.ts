@@ -121,7 +121,7 @@ type Options = {
   onRecord: (record: MiRecord) => void
   onClose?: (error: Error) => void
 }
-type Pending = { resolve: (value: MiRecord) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+type Pending = { resolve: (value: MiRecord) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }
 
 export function createMi(child: MiChild, {onRecord, onClose}: Options) {
   const output = child.stdout.getReader()
@@ -191,7 +191,7 @@ export function createMi(child: MiChild, {onRecord, onClose}: Options) {
   // The 'ended' promise can resolve before the last stdout chunk is drained.
   // Let EOF finish that path so a final ^exit reply reaches its request.
   void child.ended?.catch(e => stop(e instanceof Error ? e : Error(String(e))))
-  function request(command: string, timeoutMs = 15000): Promise<MiRecord> {
+  function request(command: string, timeoutMs = 15000, filesReady?:Promise<void>): Promise<MiRecord> {
     if (ended) return Promise.reject(ended)
     // Full text fields can be up to 8 KiB of UTF-8 expressed as decimal byte
     // initializers. Leave room for the validated assignment and MI quoting.
@@ -203,11 +203,19 @@ export function createMi(child: MiChild, {onRecord, onClose}: Options) {
     if (pending.size >= 128) return Promise.reject(Error('Too many pending GDB commands.'))
     const id = ++seq
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id)
-        reject(Error('GDB command timed out.'))
-      }, timeoutMs)
-      pending.set(id, {resolve, reject, timer})
+      const entry:Pending={resolve,reject}
+      pending.set(id,entry)
+      const arm=()=>{
+        if(!pending.has(id))return
+        entry.timer=setTimeout(()=>{
+          pending.delete(id)
+          reject(Error('GDB command timed out.'))
+        },timeoutMs)
+      }
+      if(filesReady)void filesReady.then(arm,error=>{
+        if(pending.delete(id))reject(error)
+      })
+      else arm()
       // The pending entry exists even if the guest replies before write() resolves.
       void input.write(encoder.encode(id+command+'\n')).catch(e => stop(e instanceof Error ? e : Error(String(e))))
     })

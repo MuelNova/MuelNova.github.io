@@ -18,7 +18,8 @@ import tempfile
 import zlib
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
-from index_runtime import build_index, encode, read_index, read_index_blob, with_startup_chunks, write_atomic
+from index_runtime import build_index, encode, read_index, read_index_blob, write_atomic
+from startup_packs import with_startup_pages
 
 ROOT = Path(__file__).resolve().parents[2]
 TAG = '2026.10.28'
@@ -304,7 +305,7 @@ def validate_prepared(folder, published=False):
         if chunk['rawSize'] != min(chunk_size, total - i * chunk_size):
             raise ValueError('Incorrect Pwndbg chunk length')
         read_index_blob(directory, chunk, 4 * BLOCK)
-    if published and manifest != with_startup_chunks(manifest, directory, index=index, verify_only=True):
+    if published and manifest != with_startup_pages(manifest, directory, index=index, verify_only=True):
         raise ValueError('Published startup download does not match the filesystem index and startup profile')
     return manifest, index
 
@@ -313,8 +314,8 @@ def prune_unused_blobs(folder, manifest, index):
     # Only prune a deployment output. Local stores may serve older documents or exports.
     keep = {manifest['indexed']['index']['sha256'] + '.gz.bin'}
     keep.update(chunk['sha256'] + '.gz.bin' for chunk in index['chunks'])
-    if 'startupChunks' in manifest:
-        keep.update(pack['sha256'] + '.pack.bin' for pack in manifest['startupChunks']['packs'])
+    if 'startup' in manifest:
+        keep.update(pack['sha256'] + '.gz.bin' for pack in manifest['startup']['packs'])
     for path in (folder / 'indexed').iterdir():
         if path.name not in keep and re.fullmatch(r'[0-9a-f]{64}\.(?:gz|pack)\.bin', path.name):
             path.unlink()
@@ -349,7 +350,7 @@ def main():
             print(f'Preparing the pinned Pwndbg runtime ({error}).',flush=True)
         else:
             if args.if_needed:
-                current = with_startup_chunks(manifest, out/'indexed', index=index)
+                current = with_startup_pages(manifest, out/'indexed', index=index)
                 if manifest != current:
                     manifest = current
                     write_atomic(out/'manifest.json', encode(manifest) + b'\n')
@@ -391,12 +392,12 @@ def main():
         print('Indexing the verified Pwndbg package for demand loading …',flush=True)
         # Content-addressed blobs are immutable; switching the manifest publishes them together.
         manifest['indexed']=build_index(overlay,out/'indexed')
-        manifest=with_startup_chunks(manifest, out/'indexed')
+        manifest=with_startup_pages(manifest, out/'indexed')
         (work/'SOURCE.txt').write_text(f'Pwndbg for GNU GDB, Linux ARM64, {TAG}\n{RELEASE}\n{url}\n'
             f'Upstream SHA-256 {expected}\nSource and build recipes: https://github.com/pwndbg/pwndbg/tree/{TAG}\n'
             'Original runtime files and bundled license notices are retained under /opt/pwndbg.\n'
             'Project additions: the zm-pwndbg launcher and links for the unkernel guest.\n')
-        (work/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        (work/'manifest.json').write_bytes(encode(manifest) + b'\n')
         print('Checking Pwndbg in unkernel …',flush=True)
         subprocess.run(['node',str(ROOT/'experiments/gdb-runtime/check.mjs'),str(overlay)],cwd=ROOT,check=True)
         with tempfile.TemporaryDirectory(prefix='.stage-',dir=out) as staging:

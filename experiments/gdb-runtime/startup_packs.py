@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Publish the filesystem pages read on the way to the first debugger prompt."""
+"""Publish the filesystem pages used by Pwndbg startup and profiled commands."""
 import argparse
 from functools import lru_cache
 import gzip
 import io
 import json
-import os
 from pathlib import Path
-import tempfile
 
-from index_runtime import encode, read_index_blob, store_blob
+from index_runtime import encode, read_index, read_index_blob, store_blob, write_atomic
 
 PAGE_BYTES = 32 * 1024
 PAGES_PER_PACK = 128
+PACK_COMPRESSION_LEVEL = 7
 PROFILE = Path(__file__).with_name("startup-pages.json")
 
 
@@ -25,30 +24,16 @@ def read_raw(directory, ref, limit):
     return raw
 
 
-def write_manifest(path, manifest):
-    output = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
-    name = Path(output.name)
-    try:
-        with output:
-            output.write(encode(manifest) + b"\n")
-            os.fchmod(output.fileno(), 0o644)
-        os.replace(name, path)
-    finally:
-        name.unlink(missing_ok=True)
-
-
-def publish_startup_packs(folder, profile):
-    manifest_path = folder / "manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
-    ref = manifest["indexed"]["index"]
+def with_startup_pages(manifest, directory, *, profile=None, index=None, verify_only=False):
+    """Derive the published page map from the canonical filesystem and recorded page order."""
+    current = {k: v for k, v in manifest.items() if k not in ("startup", "full", "startupChunks")}
+    ref = current["indexed"]["index"]
+    if profile is None:
+        profile = json.loads(PROFILE.read_bytes())
     if ref["sha256"] != profile["indexSha256"]:
-        if manifest.pop("startup", None) is not None:
-            write_manifest(manifest_path, manifest)
-        print("No startup page profile for this index. Using ordinary runtime blocks.")
-        return
-
-    directory = folder / "indexed"
-    index = json.loads(read_raw(directory, ref, 48 * 1024**2))
+        return current
+    if index is None:
+        index = read_index(directory, ref)
     total = index["total"]
     chunk_size = index["chunkSize"]
     pages = profile["pages"]
@@ -74,13 +59,19 @@ def publish_startup_packs(folder, profile):
         for page in group:
             i, offset = divmod(page * PAGE_BYTES, chunk_size)
             raw.extend(chunk(i)[offset:offset + PAGE_BYTES])
-        packs.append(dict(**store_blob(directory, raw, 4), pages=group))
+        packs.append(dict(**store_blob(directory, raw, PACK_COMPRESSION_LEVEL, verify_only=verify_only), pages=group))
         start += len(group)
 
-    manifest["startup"] = dict(version=1, indexSha256=ref["sha256"], pageSize=PAGE_BYTES, packs=packs)
-    write_manifest(manifest_path, manifest)
-    packed_size = sum(p["size"] for p in packs)
-    print(f"Published {len(pages):,} startup pages in {len(packs)} packs ({packed_size:,} bytes).")
+    current["startup"] = dict(version=1, indexSha256=ref["sha256"], pageSize=PAGE_BYTES, packs=packs)
+    return current
+
+
+def publish_startup_packs(folder, profile):
+    manifest_path = folder / "manifest.json"
+    previous = json.loads(manifest_path.read_bytes())
+    manifest = with_startup_pages(previous, folder / "indexed", profile=profile)
+    if manifest != previous:
+        write_atomic(manifest_path, encode(manifest) + b"\n")
 
 
 def prepare_startup_packs(folder):

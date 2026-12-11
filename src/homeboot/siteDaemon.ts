@@ -1,3 +1,4 @@
+import type {Mount} from 'unkernel'
 import {bounded,shut,type SDK,type VM} from '../lib/guestRuntime.ts'
 import {loadDaemonAssets,type GdbAssets} from './gdbAssets.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
@@ -65,7 +66,20 @@ export async function startSiteDaemon(external:AbortSignal,onFrame:(hex:string)=
     if(typeof child.pid!=='number'||!Number.isSafeInteger(child.pid)||child.pid<1)throw Error('Linux did not return a PID for zm.md.')
     pid=child.pid
     await until(Promise.race([first,child.ended.then(()=>{throw Error('zm.md exited before publishing a page.')})]))
-    let assetTask:Promise<GdbAssets>|undefined, mountTask:Promise<void>|undefined
+    let assetTask:Promise<GdbAssets>|undefined
+    let mounted:{assets:GdbAssets;handle:Mount}|undefined
+    let mountQueue=Promise.resolve()
+    const failedAssets=new WeakMap<GdbAssets,unknown>()
+    function scheduleMount(operation:()=>Promise<void>){
+      const task=mountQueue.then(operation)
+      mountQueue=task.catch(()=>{})
+      return task
+    }
+    async function unmount(){
+      if(!mounted)return
+      await mounted.handle.unmount()
+      mounted=undefined
+    }
     let assetProgress:{report?:Report;latest?:StartupUpdate}|undefined
     return {vm,signal,presentation,get pid(){return pid}, get frameHex(){return frameHex},get paint(){return paint},close,
       setPid(next){
@@ -85,15 +99,28 @@ export async function startSiteDaemon(external:AbortSignal,onFrame:(hex:string)=
         if(!assetTask){
           const pending:{report?:Report;latest?:StartupUpdate}={report}
           assetProgress=pending
+          const finish=()=>{
+            pending.report=undefined
+            if(assetProgress===pending)assetProgress=undefined
+          }
           assetTask=loader(signal,event=>{
             pending.latest=event
             pending.report?.(event)
-          },resident).catch(error=>{
+          },resident).then(assets=>{
+            if(assets.variant==='indexed'&&assets.startupReady){
+              void assets.startupReady.then(finish,error=>{
+                failedAssets.set(assets,error)
+                assetTask=undefined
+                finish()
+                // A mount can be in flight while its remaining packs fail.
+                void scheduleMount(async()=>{if(mounted?.assets===assets)await unmount()}).catch(()=>{})
+              })
+            }else finish()
+            return assets
+          },error=>{
             assetTask=undefined
+            finish()
             throw error
-          }).finally(()=>{
-            pending.report=undefined
-            if(assetProgress===pending)assetProgress=undefined
           })
         }else if(assetProgress&&report){
           // The page owns the transfer across panels. A reopened session sees
@@ -105,12 +132,17 @@ export async function startSiteDaemon(external:AbortSignal,onFrame:(hex:string)=
       },
       attachRuntime(assets){
         signal.throwIfAborted()
-        if(!mountTask)mountTask=(async()=>{
+        return scheduleMount(async()=>{
+          signal.throwIfAborted()
+          if(failedAssets.has(assets))throw failedAssets.get(assets)
+          if(mounted?.assets===assets)return
           if(!vm.mount)throw Error('This Unkernel build does not support mounting the debugger.')
-          if(assets.variant==='indexed')await vm.mount('/opt/pwndbg',assets.runtimeFs,{readOnly:true})
-          else await vm.mount('/assets-pkg',{'root.tar.gz':assets.overlay},{readOnly:true})
-        })().catch(e=>{mountTask=undefined;throw e})
-        return mountTask
+          await unmount()
+          const handle=assets.variant==='indexed'
+            ?await vm.mount('/opt/pwndbg',assets.runtimeFs,{readOnly:true})
+            :await vm.mount('/assets-pkg',{'root.tar.gz':assets.overlay},{readOnly:true})
+          mounted={assets,handle}
+        })
       },
     }
   }catch(e){close();throw e}

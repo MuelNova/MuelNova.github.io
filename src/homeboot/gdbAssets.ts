@@ -1,14 +1,21 @@
 import {getLiveAvailability,type SDK} from '../lib/guestRuntime.ts'
 import type {StartupUpdate} from './gdbTypes.ts'
-import type {openIndexedRuntime,IndexedReference,StartupChunkCatalog} from './indexedRuntime.ts'
+import type {openIndexedRuntime,IndexedReference,StartupChunkCatalog,StartupReference} from './indexedRuntime.ts'
 import {browserBlobCache} from './gdbBlobCache.ts'
 import {gdbStartupProfile} from './gdbStartupProfile.ts'
 type CommonAssets = {sdk:SDK; elf:Uint8Array; source:string}
 export type GdbAssets = CommonAssets & ({overlay:Uint8Array; variant?:'overlay'|'portable'} | Awaited<ReturnType<typeof openIndexedRuntime>>)
 type Part = {file:string;size:number;sha256:string}
-type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;startupChunks?:StartupChunkCatalog}
+type Manifest = {version:number;size:number;sha256:string;parts:Part[];indexed?:IndexedReference;startupChunks?:StartupChunkCatalog;startup?:StartupReference}
+declare const __ZM_STARTUP_PACKS_SHA256__:string
 async function digest(bytes:Uint8Array<ArrayBuffer>){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
+}
+// The page numbers define where these bytes appear in the guest filesystem.
+async function trustedStartup(plan:StartupReference|undefined){
+  if(!plan||typeof __ZM_STARTUP_PACKS_SHA256__==='undefined'||!__ZM_STARTUP_PACKS_SHA256__)return
+  const hash=await digest(new TextEncoder().encode(JSON.stringify(plan)))
+  return hash===__ZM_STARTUP_PACKS_SHA256__?plan:undefined
 }
 type Report=(e:StartupUpdate)=>void
 async function getLab(path:string,abort:AbortSignal,immutable=false){
@@ -84,15 +91,19 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
     ])
     if(m.version===1&&m.indexed){
       report?.({stage:'download',detail:'Reading runtime index'})
+      const startup=await trustedStartup(m.startup)
+      const onProgress=(progress:Pick<StartupUpdate,'loadedBytes'|'totalBytes'|'persistentBytesRead'>)=>
+        report?.({stage:'download',detail:'Loading Pwndbg startup files',...progress})
       return openIndexedRuntime(m.indexed,
-        (blob,abort)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size),
+        (blob,abort,onBytes)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size,onBytes),
         signal,{
           blobCache:browserBlobCache(m.indexed.index?.sha256),
-          startupDownload:m.indexed.index?.sha256===gdbStartupProfile.indexSha256?{
+          startup,prepareStartupPages:startup?{overlap:true,onProgress}:undefined,
+          startupDownload:!startup&&m.indexed.index?.sha256===gdbStartupProfile.indexSha256?{
             indices:gdbStartupProfile.chunks,
             catalog:m.startupChunks,
             getPack:(pack,abort,onBytes)=>readRuntimeFile('indexed/'+pack.sha256+'.pack.bin',abort,pack.size,onBytes),
-            onProgress:progress=>report?.({stage:'download',detail:'Loading Pwndbg startup files',...progress}),
+            onProgress,
           }:undefined,
         })
     }

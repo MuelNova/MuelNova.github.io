@@ -2,7 +2,7 @@
 // File metadata is small and shared eagerly. File bodies are fetched, checked
 // and inflated on guest reads. Startup hints can fetch compressed bytes early.
 import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
-import {loadStartupChunks,readVerifiedBlob,type StartupDownload} from './startupChunks.ts'
+import {loadStartupFiles,readVerifiedBlob,startupChunkFiles,startupPageFiles,type StartupDownload,type StartupProgress} from './startupChunks.ts'
 export type {StartupChunkCatalog} from './startupChunks.ts'
 
 export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
@@ -13,8 +13,8 @@ export interface RuntimeBlobCache {
   read(ref:CachedBlob):Promise<Uint8Array<ArrayBuffer>|undefined>
   write(ref:CachedBlob,bytes:Uint8Array<ArrayBuffer>):Promise<void>
 }
-type RuntimeOptions = {startupDownload?:StartupDownload;blobCache?:RuntimeBlobCache;cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
-export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>
+type RuntimeOptions = {prepareStartupPages?:{onProgress?:StartupProgress;overlap?:boolean};startupDownload?:StartupDownload;blobCache?:RuntimeBlobCache;cacheBytes?:number;compressedCacheBytes?:number;startup?:StartupReference;onReadRange?:(offset:number,length:number)=>void}
+export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal, onBytes?:(received:number)=>void)=>Promise<Uint8Array<ArrayBuffer>>
 type Item = ['d',number] | ['f',number,number,number] | ['l',number,string] | ['h',string]
 type Index = {version:1;chunkSize:number;total:number;interp:string;chunks:RuntimeBlob[];entries:Record<string,Item>}
 const MAX_INDEX=48*1024**2, MAX_CHUNK=4*1024**2
@@ -112,12 +112,14 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     if(!parent)throw bad()
     parent.push({name:path.slice(slash+1),type:typeOf(item),ino})
   }
-  const startup=options.startupDownload?undefined:startupPlan(options.startup,ref.index.sha256,index.total)
+  const startup=options.startupDownload&&!options.prepareStartupPages?undefined:startupPlan(options.startup,ref.index.sha256,index.total)
   const unavailablePacks=new Set<string>()
   const cache=new Map<string,Uint8Array<ArrayBuffer>>(),packed=new Map<string,Uint8Array<ArrayBuffer>>(),pending=new Map<string,Promise<Uint8Array<ArrayBuffer>>>()
   // Startup files stay resident; demand reads use the remaining compressed LRU budget.
   const prepared=new Map<string,Uint8Array<ArrayBuffer>>()
   let preparedBytes=0
+  let startupReady:Promise<void>|undefined,cancelPreparation:((cause:unknown)=>void)|undefined
+  const waitingPages=new Map<string,{ready:Promise<void>;release:()=>void}>()
   function touch(map:Map<string,Uint8Array<ArrayBuffer>>,key:string){
     const hit=map.get(key);if(hit){map.delete(key);map.set(key,hit)}return hit
   }
@@ -130,12 +132,45 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     map.set(key,data);stats[field]+=data.length
   }
   const lifetime=new AbortController()
+  const verifying=new Map<string,ReturnType<typeof readVerifiedBlob>>(),fromDisk=new Set<string>()
+  type Slot={resolve:()=>void;reject:(error:unknown)=>void}
+  const demandSlots:Slot[]=[],preloadSlots:Slot[]=[]
+  let activeTransfers=0
+  async function verifyInSlot(ref:RuntimeBlob,reader:RuntimeBlobReader,demand:boolean){
+    if(activeTransfers<4)activeTransfers++
+    else await new Promise<void>((resolve,reject)=>(demand?demandSlots:preloadSlots).push({resolve,reject}))
+    try{
+      const result=await readVerifiedBlob(ref,reader,lifetime.signal,options.blobCache)
+      stats.bytesLoaded+=ref.size;stats.chunksLoaded++
+      if(result.persistent){stats.persistentBytesRead+=ref.size;fromDisk.add(ref.sha256)}
+      else fromDisk.delete(ref.sha256)
+      return result
+    }finally{
+      const next=demandSlots.shift()??preloadSlots.shift()
+      if(next)next.resolve()
+      else activeTransfers--
+    }
+  }
+  function sharedRead(ref:RuntimeBlob,reader:RuntimeBlobReader,demand=false){
+    const key=ref.sha256,bytes=prepared.get(key)??packed.get(key)
+    if(bytes)return Promise.resolve({bytes,persistent:fromDisk.has(key)})
+    const ongoing=verifying.get(key)
+    if(ongoing)return ongoing
+    const task=verifyInSlot(ref,reader,demand).finally(()=>verifying.delete(key))
+    verifying.set(key,task)
+    return task
+  }
   const downloads=new Map<string,{task:Promise<Uint8Array<ArrayBuffer>>;speculative:boolean}>()
   const prefetchQueue=new Map<string,RuntimeBlob>()
   let prefetchTask:Promise<void>|undefined
   const cancel=()=>close()
-  function close(){
-    lifetime.abort(signal.reason);signal.removeEventListener('abort',cancel)
+  function close(cause?:unknown){
+    lifetime.abort(cause??signal.reason)
+    cancelPreparation?.(lifetime.signal.reason)
+    waitingPages.clear()
+    for(const slot of [...demandSlots.splice(0),...preloadSlots.splice(0)])slot.reject(lifetime.signal.reason)
+    verifying.clear();fromDisk.clear()
+    signal.removeEventListener('abort',cancel)
     cache.clear();packed.clear();prepared.clear();pending.clear();downloads.clear();prefetchQueue.clear();unavailablePacks.clear()
     stats.cachedBytes=stats.compressedCachedBytes=0
   }
@@ -146,16 +181,35 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     lifetime.signal.throwIfAborted()
     const key=blob.sha256,hit=prepared.get(key)??touch(packed,key)
     if(hit){if(!speculative)stats.compressedCacheHits++;return Promise.resolve(hit)}
+    if(startupReady&&cancelPreparation&&startup?.packs.has(key)&&!unavailablePacks.has(key)){
+      // Profiled reads join the page's transfer. Other reads take the next free
+      // slot ahead of further speculative packs.
+      let waiter=waitingPages.get(key)
+      if(!waiter){
+        let release!:()=>void
+        const ready=new Promise<void>(resolve=>{release=resolve})
+        waiter={ready,release};waitingPages.set(key,waiter)
+      }
+      return Promise.race([waiter.ready,startupReady]).then(()=>{
+        lifetime.signal.throwIfAborted()
+        const bytes=prepared.get(key)
+        if(!bytes)throw Error('Pwndbg page pack was replaced with canonical blocks.')
+        if(!speculative)stats.compressedCacheHits++
+        return bytes
+      })
+    }
     const downloading=downloads.get(key)
     if(downloading){
       // A transient prefetch failure still gives the guest its normal read attempt.
       if(!speculative&&downloading.speculative&&!startup?.packs.has(key))return downloading.task.catch(()=>compressed(blob,false))
       return downloading.task
     }
-    const task=verified(blob,lifetime.signal).then(bytes=>{
+    const early=!!cancelPreparation
+    const fetch=early?sharedRead(blob,get,true).then(result=>result.bytes):verified(blob,lifetime.signal)
+    const task=fetch.then(bytes=>{
       lifetime.signal.throwIfAborted()
-      stats.chunksLoaded++;stats.bytesLoaded+=bytes.length
-      if(bytes.length<=maxPacked-preparedBytes)remember(packed,key,bytes,maxPacked,'compressedCachedBytes')
+      if(!early){stats.chunksLoaded++;stats.bytesLoaded+=bytes.length}
+      if(!prepared.has(key)&&bytes.length<=maxPacked-preparedBytes)remember(packed,key,bytes,maxPacked,'compressedCachedBytes')
       return bytes
     }).finally(()=>downloads.delete(key))
     downloads.set(key,{task,speculative})
@@ -198,7 +252,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     return prefetch(indices.filter(i=>whole(i,index.chunks.length-1)).map(i=>index.chunks[i]))
   }
   function prefetchStartupPages(){
-    return startup?prefetch(startup.blobs):Promise.resolve()
+    return startup&&!options.prepareStartupPages?prefetch(startup.blobs):Promise.resolve()
   }
 
   function rawBlob(blob:RuntimeBlob):Promise<Uint8Array<ArrayBuffer>>{
@@ -232,6 +286,7 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
         unavailablePacks.add(page.blob.sha256)
       }
     }
+    if(page&&unavailablePacks.has(page.blob.sha256)&&cancelPreparation)await startupReady
     const start=pos%index.chunkSize
     return (await rawBlob(regular)).subarray(start,start+length)
   }
@@ -267,15 +322,46 @@ export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobRea
     },
     close,
   }
-  if(options.startupDownload){
-    try{
-      const {totalBytes,persistentBytesRead}=await loadStartupChunks(options.startupDownload,ref.index,index.chunks,get,
-        options.blobCache,lifetime.signal,prepared,stats.persistentBytesRead)
-      lifetime.signal.throwIfAborted()
+  const eagerPages=!!startup&&!!options.prepareStartupPages
+  const hasPreparedStartup=eagerPages||!!options.startupDownload
+  async function prepare(){
+    const files=eagerPages?startupPageFiles(startup.blobs,STARTUP_PAGE_BYTES,index.chunkSize,index.chunks,unavailablePacks)
+      :startupChunkFiles(options.startupDownload!,ref.index,index.chunks,prepared,lifetime.signal)
+    const report=eagerPages?options.prepareStartupPages?.onProgress:options.startupDownload?.onProgress
+    const {totalBytes,persistentBytesRead}=await loadStartupFiles(files,ref.index,get,options.blobCache,
+      lifetime.signal,prepared,stats.persistentBytesRead,report,key=>{
+        waitingPages.get(key)?.release()
+        waitingPages.delete(key)
+      },cancelPreparation?sharedRead:undefined)
+    lifetime.signal.throwIfAborted()
+    if(!cancelPreparation){
       stats.bytesLoaded=totalBytes;stats.persistentBytesRead=persistentBytesRead
-      preparedBytes=totalBytes-ref.index.size
-      stats.chunksLoaded=prepared.size;stats.compressedCachedBytes=preparedBytes
-    }catch(error){close();throw error}
+      stats.chunksLoaded=prepared.size
+    }
+    // Early demand files can already be in the LRU. A recovery block may also
+    // have become pinned; account for each resident compressed file once.
+    preparedBytes=totalBytes-ref.index.size
+    for(const key of prepared.keys())packed.delete(key)
+    let resident=preparedBytes
+    for(const bytes of packed.values())resident+=bytes.length
+    for(const [key,bytes] of packed){
+      if(resident<=maxPacked)break
+      resident-=bytes.length;packed.delete(key)
+    }
+    stats.compressedCachedBytes=resident
   }
-  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks,prefetchStartupPages,hasStartupPages:!!startup,hasPreparedStartup:!!options.startupDownload}
+  if(eagerPages&&options.prepareStartupPages?.overlap){
+    startupReady=new Promise<void>((resolve,reject)=>{
+      cancelPreparation=reject
+      prepare().then(resolve,reject)
+    }).catch(error=>{close(error);throw error}).finally(()=>{
+      cancelPreparation=undefined
+      waitingPages.clear();fromDisk.clear()
+    })
+    // The mount is already usable; its owner may await completion later.
+    void startupReady.catch(()=>{})
+  }else if(hasPreparedStartup){
+    try{await prepare()}catch(error){close(error);throw error}
+  }
+  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats,prefetchChunks,prefetchStartupPages,hasStartupPages:!!startup,hasPreparedStartup,startupReady}
 }

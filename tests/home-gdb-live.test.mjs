@@ -101,17 +101,14 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
       return data
     }
     const profiled = manifest.indexed.index.sha256 === gdbStartupProfile.indexSha256
+    if (profiled) assert.ok(manifest.startup, 'Release with a matching index must ship the startup pages')
     runtime = await openIndexedRuntime(manifest.indexed, (ref, abort) => readBlob(ref, abort, '.gz.bin'), signal,
-      profiled ? {startupDownload: {
-        indices: gdbStartupProfile.chunks, catalog: manifest.startupChunks, getPack: (ref, abort) => readBlob(ref, abort, '.pack.bin'),
-      }} : undefined)
+      profiled ? {startup: manifest.startup, prepareStartupPages: {overlap: true}} : undefined)
     assert.equal(runtime.hasPreparedStartup, profiled)
     if (profiled) {
-      const packs = manifest.startupChunks.packs
-      assert.deepEqual(packs.flatMap(pack => pack.chunks), [...gdbStartupProfile.chunks])
-      assert.equal(counts.blobReads, packs.length + 1, 'Preparation should fetch only the index and the startup packs')
-      assert.equal(counts.compressedReadBytes, manifest.indexed.index.size + packs.reduce((n, pack) => n + pack.size, 0))
-      metrics.preparedBytes = counts.compressedReadBytes
+      const packs = manifest.startup.packs
+      metrics.startupFileCount = packs.length + 1
+      metrics.preparedBytes = manifest.indexed.index.size + packs.reduce((n, pack) => n + pack.size, 0)
     }
     const fs = runtime.runtimeFs
     const observed = {...fs, open(path, flags) {
@@ -261,8 +258,9 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     session = await openGdbSession(life.signal, onState, load, startAt, daemon)
     await atPrompt()
     metrics.cold = {ms: elapsed(), ...snapshot(), overlayArchiveBytes}
-    if (metrics.preparedBytes !== undefined && startAt === 'attach') {
-      assert.equal(metrics.cold.compressedReadBytes, metrics.preparedBytes, 'The startup packs should cover the path to the first attached prompt')
+    if (metrics.preparedBytes !== undefined) {
+      assert.equal(metrics.cold.blobReads, metrics.startupFileCount, 'Preparation should fetch only the index and the startup packs')
+      assert.equal(metrics.cold.compressedReadBytes, metrics.preparedBytes, 'The startup packs should cover the path to the first prompt')
     }
     t.diagnostic('Cold Pwndbg prompt (' + startAt + ') ' + JSON.stringify(metrics.cold))
     assert.equal(prematureStop, undefined, 'A bare or uninitialized GDB stop was exposed')
@@ -335,6 +333,7 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await atPrompt()
     metrics.firstPwndbgCommand = {command:'context regs', requestToOutputMs:Math.round(performance.now()-requestTime),
       additionalCompressedReadBytes:counts.compressedReadBytes-beforeContext.compressedReadBytes, additionalBlobReads:counts.blobReads-beforeContext.blobReads}
+    if (metrics.preparedBytes !== undefined) assert.equal(metrics.firstPwndbgCommand.additionalBlobReads, 0, 'The first register inspection should use the startup pages')
     assert.equal(state.pluginStatus, 'ready')
     assert.doesNotMatch(recent(start), /undefined command|traceback|not initialized/i)
     assert.match(state.prompt ?? '', /pwndbg/i)
