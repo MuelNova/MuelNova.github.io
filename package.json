@@ -7,13 +7,35 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postinstall": "node experiments/runtime/prepare.mjs",
+    "predev": "node experiments/runtime/prepare.mjs",
+    "prebuild": "node experiments/runtime/prepare.mjs",
+    "build:release": "node scripts/starlight.ts check && npm run build && node scripts/starlight.ts check --dist && npm run test:linux:required",
+    "stars:decrypt": "node scripts/starlight.ts decrypt",
+    "stars:encrypt": "node scripts/starlight.ts encrypt",
+    "build:preview": "npm run build",
+    "test:linux": "node --test experiments/runtime/test.mjs",
+    "test:linux:required": "node --test --test-concurrency=1 experiments/runtime/test.mjs tests/remix-cli.test.mjs tests/remix-guest-card.test.mjs tests/debug-live.test.mjs tests/home-boot.test.mjs tests/home-gdb-live.test.mjs",
+    "test:lab": "node --test tests/lab.test.mjs experiments/runtime/test.mjs",
+    "test:remix": "node --test tests/remix-*.test.mjs",
+    "test": "node --test --test-concurrency=1 experiments/runtime/test.mjs tests/*.test.mjs",
+    "preview:home": "node experiments/preview/home-live.mjs",
+    "preview:remix": "node experiments/preview/remix.mjs",
+    "preview:debug": "node experiments/preview/debug.mjs",
+    "setup:pwndbg": "python3 experiments/gdb-runtime/prepare.py",
+    "preview:pwndbg": "node experiments/preview/home-live.mjs --external-runtime",
+    "test:pwndbg": "node --test tests/home-gdb-live.test.mjs",
+    "content:sync": "node scripts/sync-content.mjs",
+    "prepreview:home": "npm run content:sync",
+    "prepreview:remix": "npm run content:sync",
+    "prepreview:pwndbg": "npm run content:sync"
   },
   "dependencies": {
-    "gsap": "^3.15.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router": "^7.6.1"
+    "react-router": "^7.6.1",
+    "unkernel": "0.3.0-261207-8a09fc1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

@@ -10,18 +10,19 @@ import { MotionCtx } from "@/hooks/useMotion";
  */
 
 const KEY = "zm-motion";
+const savedMotion = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
 export function MotionProvider({ children }: { children: ReactNode }) {
   // 惰性初始化，避免子组件首帧读到错误的默认值
   const [motionOn, setMotionOn] = useState(() => {
     if (typeof window === "undefined") return true;
-    const saved = localStorage.getItem(KEY);
+    const saved = savedMotion();
     if (saved) return saved === "on";
     return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   });
 
   useEffect(() => {
-    apply(motionOn, localStorage.getItem(KEY) !== null);
+    apply(motionOn, savedMotion() !== null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -35,7 +36,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback(() => {
     setMotionOn((prev) => {
       const next = !prev;
-      localStorage.setItem(KEY, next ? "on" : "off");
+      try { localStorage.setItem(KEY, next ? "on" : "off"); } catch { /* In-memory choice still applies. */ }
       apply(next, true);
       return next;
     });

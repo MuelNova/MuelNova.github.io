@@ -1,13 +1,13 @@
 /**
  * stars.ts —— 星空层的数据。
  * 每颗星 = 夜空里的一个「你」：大小、颜色、展开后的内容。
- * 联系方式等已有唯一定义的数据直接引用 content.ts（单源，别复制）；
+ * Contact等已有唯一定义的数据直接引用 content.ts（单源，别复制）；
  * 其余与 content.ts 同源改写；想调整夜空只改这里。
  * 注意：x/y/mx/my 会被 skyLayout.randomLayout 当场覆盖（每访星象，每次刷新换位置），
  * 这里保留的坐标仅作内容锚点与生成兜底参考；想加星直接往数组里加，位置不用管。
  */
 
-import { socials } from "@/data/content";
+import { ctfRole, groups, heroRole, profile, projects, sideProjects, skills, socials, work } from "./content.ts";
 
 export type StarContent =
   | { kind: "text"; title: string; body: string; foot?: string }
@@ -44,19 +44,27 @@ export type Star = {
 };
 
 export const heroStar = {
-  kana: "ミュエル・ノヴァ",
-  name: "Muel Nova",
-  role: "Security Researcher · Anime Enthusiast (Retired)",
-  line: "Designed by Kimi K3 · Built by Muel Nova",
-  hint: "✦ 探索这片星空，或往下滑",
+  kana: profile.kana,
+  name: profile.displayName,
+  role: heroRole,
+  line: `Designed by Kimi K3 · Built by ${profile.displayName}`,
+  hint: "✦ Explore the stars, or scroll down",
 };
+
+function skyProjects(entries: typeof projects) {
+  return entries.flatMap(project => project.skyDesc ? [{
+    name: project.name + (project.stars == null ? "" : ` ★${project.stars}`),
+    desc: project.skyDesc,
+    url: project.url,
+  }] : []);
+}
 
 export const stars: Star[] = [
   // —— 初始亮星：who am I ——
   {
     id: "identity",
     kicker: "IDENTITY",
-    label: "我是谁",
+    label: "Who I am",
     x: 22,
     y: 30,
     size: 34,
@@ -68,15 +76,15 @@ export const stars: Star[] = [
     my: 24,
     content: {
       kind: "text",
-      title: "Miao Zhao · muir",
-      body: "vul337 @ THU \npkucclab @ PKU \nSecurity Intern @ Moonshot AI\n",
+      title: `${profile.legalName} · ${profile.alias}`,
+      body: `${groups.thu} @ THU \n${groups.pku} @ PKU \n${work.role} @ ${work.company}\n`,
       foot: "location: Isekai",
     },
   },
   {
     id: "research",
     kicker: "RESEARCH",
-    label: "研究方向",
+    label: "Research",
     x: 46,
     y: 18,
     size: 26,
@@ -87,13 +95,13 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: "Memory Safety & Kernel",
-      body: "其实也是根本看不懂，一篇论文没发过",
+      body: "Still figuring it out; no papers yet.",
     },
   },
   {
     id: "ctf",
     kicker: "CTF",
-    label: "CTF 经历",
+    label: "CTF experience",
     x: 68,
     y: 32,
     size: 24,
@@ -105,8 +113,8 @@ export const stars: Star[] = [
     my: 34,
     content: {
       kind: "text",
-      title: "天枢Dubhe — PWNer (retired)",
-      body: "本科 BUPT 假装自己是打 PWN 的",
+      title: ctfRole,
+      body: "Spent my undergraduate years at BUPT playing PWN.",
     },
   },
 
@@ -114,7 +122,7 @@ export const stars: Star[] = [
   {
     id: "projects",
     kicker: "PROJECTS",
-    label: "代表项目",
+    label: "Featured projects",
     x: 30,
     y: 58,
     size: 22,
@@ -126,29 +134,13 @@ export const stars: Star[] = [
     content: {
       kind: "list",
       title: "Main Quests",
-      items: [
-        {
-          name: "PwNo ★13",
-          desc: "pwntools 扩展，开箱即用",
-          url: "https://github.com/MuelNova/PwNo",
-        },
-        {
-          name: "NoPwnDocker ★11",
-          desc: "一键 pwn 环境 16.04→24.04",
-          url: "https://github.com/MuelNova/NoPwnDocker",
-        },
-        {
-          name: "Kernel-Exploit-Dojo",
-          desc: "CTF kernel 利用笔记/PoC",
-          url: "https://github.com/MuelNova/Kernel-Exploit-Dojo",
-        },
-      ],
+      items: skyProjects(projects),
     },
   },
   {
     id: "sidequests",
     kicker: "SIDEQUESTS",
-    label: "副业小物",
+    label: "Side projects",
     x: 56,
     y: 66,
     size: 20,
@@ -160,36 +152,15 @@ export const stars: Star[] = [
     content: {
       kind: "list",
       title: "Side Quests",
-      items: [
-        {
-          name: "sts2_typing",
-          desc: "杀戮尖塔2 联机聊天 mod",
-          url: "https://github.com/MuelNova/sts2_typing",
-        },
-        {
-          name: "FRU-Sim",
-          desc: "FFXIV 副本模拟器",
-          url: "https://github.com/MuelNova/FRU-Sim",
-        },
-        {
-          name: "rhinebar",
-          desc: "zebar / GlazeWM 任务栏",
-          url: "https://github.com/MuelNova/rhinebar",
-        },
-        {
-          name: "ani",
-          desc: "一站式弹幕追番平台",
-          url: "https://github.com/MuelNova/ani",
-        },
-      ],
+      items: skyProjects(sideProjects),
     },
   },
 
-  // —— 探索星：技能 / 联系 ——
+  // —— 探索星：Skills / 联系 ——
   {
     id: "skills",
     kicker: "SKILLS",
-    label: "技能",
+    label: "Skills",
     x: 74,
     y: 52,
     size: 21,
@@ -201,13 +172,13 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: "Stack",
-      body: "Python · Go · TypeScript · C++ \nGDB · pwntools · angr · glibc heap\nLinux · Arch · Docker · Cloudflare Workers",
+      body: [skills[0].items.slice(0, 4).join(" · ") + " ", skills[1].items.join(" · "), [...skills[2].items.slice(0, 3), skills[3].items.at(-1)].join(" · ")].join("\n"),
     },
   },
   {
     id: "contact",
     kicker: "CONTACT",
-    label: "联系方式",
+    label: "Contact",
     x: 84,
     y: 74,
     size: 23,
@@ -216,7 +187,7 @@ export const stars: Star[] = [
     drift: 3.4,
     content: {
       kind: "links",
-      title: "找到我",
+      title: "Find me",
       // 直接复用 content.ts 的 socials（GitHub/Blog/Twitter/Email），不再自备一份
       links: socials,
     },
@@ -224,7 +195,7 @@ export const stars: Star[] = [
   {
     id: "cv",
     kicker: "CV",
-    label: "CV / 简历",
+    label: "CV / Résumé",
     x: 12,
     y: 72,
     size: 19,
@@ -236,7 +207,7 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: "$ curl zm.md",
-      body: "不如直接在终端里 curl 下来？",
+      body: "Read my CV in your terminal.",
       foot: "curl zm.md/cv.md · curl -L zm.md/pdf",
     },
   },

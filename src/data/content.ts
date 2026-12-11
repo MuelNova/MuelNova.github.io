@@ -5,6 +5,17 @@
 
 export const profile = {
   name: "MuelNova",
+  legalName: "Miao Zhao",
+  alias: "muir",
+  kana: "ミュエル・ノヴァ",
+  displayName: "Muel Nova",
+  role: "Security Researcher",
+  heroTagline: "Anime Enthusiast (Retired)",
+  cvTagline: "Retired Pwner",
+  motto: "Hacking 4 fun!",
+  email: "muel@nova.gal",
+  blogPublic: "https://nova.gal/blog/",
+  twitter: "https://x.com/NovaNoir_",
   github: "https://github.com/MuelNova",
   blog: "https://zm.md/", // not showing to public
   /** curl zm.md 拿到的纯文本简历路径（由 CF Worker 提供） */
@@ -12,31 +23,50 @@ export const profile = {
   gpg: "6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441",
 };
 
+/** These fields supply the work fact, timeline, identity star and all CV formats. */
+export const work = {
+  company: "Moonshot AI",
+  companyZh: "月之暗面",
+  team: "Kimi",
+  role: "Security Intern",
+  shortRole: "Intern",
+};
+
+export const groups = {
+  thu: "vul337",
+  pku: "pkucclab",
+  pkuDisplay: "CCLab",
+  ctf: "天枢Dubhe",
+};
+export const researchGroups = `${groups.thu} @ THU · ${groups.pku} @ PKU`;
+export const ctfRole = `${groups.ctf} — PWNer (retired)`;
+export const heroRole = `${profile.role} · ${profile.heroTagline}`;
+
 export const about = {
   paragraphs: [
-    "I'm Nova (Miao Zhao), a graduate student at Peking University's School of Computer Science, and a security researcher working across vul337 @ THU and CCLab @ PKU. My day job is memory-safety research: where mitigations hold, where they don't, and what the exploit chain in between looks like.",
-    "I came up through CTF — four years at BUPT as a PWNer of 天枢Dubhe, now retired from competition but not from the craft. Most of what I ship is tooling: pwntools extensions, debug-symbol loaders, kernel-exploit dojos. If it makes the next exploit faster to write, I'm interested.",
+    `I'm Nova (${profile.legalName}), a graduate student at Peking University's School of Computer Science, and a security researcher working across ${groups.thu} @ THU and ${groups.pkuDisplay} @ PKU. My day job is memory-safety research: where mitigations hold, where they don't, and what the exploit chain in between looks like.`,
+    `I came up through CTF — four years at BUPT as a PWNer of ${groups.ctf}, now retired from competition but not from the craft. Most of what I ship is tooling: pwntools extensions, debug-symbol loaders, kernel-exploit dojos. If it makes the next exploit faster to write, I'm interested.`,
     "Outside the debugger: desktop ricing (GlazeWM/zebar), an Obsidian bullet-journal template, an FFXIV raid sim, a co-op chat mod for Slay the Spire 2, and a beancount bookkeeping service. I watch a probably-unhealthy amount of anime.",
   ],
   facts: [
-    { k: "work", v: "Moonshot AI (Intern)" },
-    { k: "research", v: "vul337 @ THU · pkucclab @ PKU" },
+    { k: "work", v: `${work.company} (${work.shortRole})` },
+    { k: "research", v: researchGroups },
     { k: "education", v: "PKU CS (M.S.) · BUPT Cybersecurity (B.S.)" },
-    { k: "ctf", v: "天枢Dubhe — PWNer (retired)" },
+    { k: "ctf", v: ctfRole },
   ],
 };
 
 export const milestones = [
   {
     year: "now",
-    title: "Security Intern",
-    desc: "Moonshot AI",
+    title: work.role,
+    desc: work.company,
     color: "yellow",
   },
   {
     year: "now",
     title: "Security research",
-    desc: "vul337 @ THU · pkucclab @ PKU",
+    desc: researchGroups,
     color: "pink",
   },
   {
@@ -48,7 +78,7 @@ export const milestones = [
   {
     year: "2021–25",
     title: "BUPT · CTF PWNer",
-    desc: "Cybersecurity B.S. · 天枢Dubhe — 强网拟态, 西湖论剑, HGAME…",
+    desc: `Cybersecurity B.S. · ${groups.ctf} — 强网拟态, 西湖论剑, HGAME…`,
     color: "violet",
   },
 ] as const;
@@ -58,18 +88,21 @@ export const interests = [
     icon: "✦",
     title: "Memory Safety",
     desc: "Mitigations, exploit primitives, and the arms race between them.",
+    cvDesc: "缓解机制与利用原语的攻防军备赛",
     accent: "pink",
   },
   {
     icon: "⚡",
     title: "Kernel & Offense",
     desc: "From bug to shell: kernel pwn, userland pwn, everything pwntools.",
+    cvDesc: "从漏洞到 shell：userland / kernel pwn",
     accent: "cyan",
   },
   {
     icon: "❀",
     title: "Hacker DX",
     desc: "Tooling and workflows that make the next exploit faster to write.",
+    cvDesc: "让下一个 exploit 写得更快的工具链",
     accent: "violet",
   },
 ] as const;
@@ -84,10 +117,19 @@ export type Project = {
   stars?: number;
 };
 
+type PublishedProject = Project & {
+  cvDesc?: string;
+  terminalDesc?: string;
+  skyDesc?: string;
+  cvOrder?: number;
+};
+
 /** 主项目：安全/工具主线 */
-export const projects: Project[] = [
+export const projects: PublishedProject[] = [
   {
     name: "PwNo",
+    skyDesc: "A ready-to-use pwntools extension",
+    cvDesc: "pwntools 扩展，开箱即用，完整类型注解",
     desc: "Pwntools extension with no extra effort — type-annotated pwn scripting.",
     url: "https://github.com/MuelNova/PwNo",
     lang: "Python",
@@ -96,6 +138,8 @@ export const projects: Project[] = [
   },
   {
     name: "NoPwnDocker",
+    skyDesc: "Pwn environments for Ubuntu 16.04–24.04",
+    cvDesc: "一键 pwn 环境（Ubuntu 16.04 → 24.04）",
     desc: "Pwn environments from Ubuntu 16.04 to 24.04. Stop wasting time on setup.",
     url: "https://github.com/MuelNova/NoPwnDocker",
     lang: "Dockerfile",
@@ -104,6 +148,8 @@ export const projects: Project[] = [
   },
   {
     name: "Kernel-Exploit-Dojo",
+    skyDesc: "CTF kernel notes and demos",
+    cvDesc: "CTF kernel 利用：笔记 / PoC / writeup",
     desc: "CTF kernel exploitation: notes, PoCs, exploits, writeups.",
     url: "https://github.com/MuelNova/Kernel-Exploit-Dojo",
     lang: "C",
@@ -111,6 +157,8 @@ export const projects: Project[] = [
   },
   {
     name: "glibc-all-in-one-gdb-debug",
+    terminalDesc: "自动为 gdb attach 进程加载调试符号",
+    cvDesc: "自动为 gdb attach 的进程加载调试符号",
     desc: "Auto-load debug symbols for attached GDB processes.",
     url: "https://github.com/MuelNova/glibc-all-in-one-gdb-debug",
     lang: "Python",
@@ -118,6 +166,7 @@ export const projects: Project[] = [
   },
   {
     name: "NoKrnDocker",
+    cvDesc: "kernel 调试 docker",
     desc: "Docker for kernel debugging.",
     url: "https://github.com/MuelNova/NoKrnDocker",
     lang: "Shell",
@@ -125,6 +174,7 @@ export const projects: Project[] = [
   },
   {
     name: "pastebin-worker",
+    cvDesc: "Cloudflare Workers 上的 pastebin + CLI",
     desc: "Pastebin on Cloudflare Workers, with a friendly CLI.",
     url: "https://github.com/MuelNova/pastebin-worker",
     lang: "TypeScript",
@@ -133,9 +183,12 @@ export const projects: Project[] = [
 ];
 
 /** 副业小物件：兴趣面，字号小一档 */
-export const sideProjects: Project[] = [
+export const sideProjects: PublishedProject[] = [
   {
     name: "sts2_typing",
+    skyDesc: "Co-op chat mod for Slay the Spire 2",
+    cvDesc: "杀戮尖塔2 联机聊天 mod (C#)",
+    cvOrder: 1,
     desc: "Real-time co-op chat mod for Slay the Spire 2.",
     url: "https://github.com/MuelNova/sts2_typing",
     lang: "C#",
@@ -143,6 +196,9 @@ export const sideProjects: Project[] = [
   },
   {
     name: "FRU-Sim",
+    skyDesc: "FFXIV raid simulator",
+    cvDesc: "FFXIV 副本模拟器 (GDScript)",
+    cvOrder: 2,
     desc: "Yet another FFXIV raid sim.",
     url: "https://github.com/MuelNova/FRU-Sim",
     lang: "GDScript",
@@ -150,6 +206,9 @@ export const sideProjects: Project[] = [
   },
   {
     name: "rhinebar",
+    skyDesc: "Taskbar for zebar and GlazeWM",
+    cvDesc: "zebar / GlazeWM 任务栏 (ricing)",
+    cvOrder: 3,
     desc: "A taskbar for zebar / GlazeWM.",
     url: "https://github.com/MuelNova/rhinebar",
     lang: "TypeScript",
@@ -164,6 +223,8 @@ export const sideProjects: Project[] = [
   },
   {
     name: "beancount-gs",
+    cvDesc: "beancount 记账 API + 前端 (Go)",
+    cvOrder: 5,
     desc: "RESTful API + frontend for beancount bookkeeping.",
     url: "https://github.com/MuelNova/beancount-gs",
     lang: "Go",
@@ -171,6 +232,9 @@ export const sideProjects: Project[] = [
   },
   {
     name: "ani",
+    skyDesc: "An anime streaming hub with danmaku",
+    cvDesc: "一站式弹幕追番平台 (Kotlin)",
+    cvOrder: 4,
     desc: "One-stop bangumi streaming: BT, aggregation, danmaku sync.",
     url: "https://github.com/MuelNova/ani",
     lang: "Kotlin",
@@ -189,10 +253,10 @@ export const skills = [
 ];
 
 export const socials = [
-  { label: "GitHub", handle: "@MuelNova", url: "https://github.com/MuelNova" },
-  { label: "Blog", handle: "nova.gal/blog", url: profile.blog },
-  { label: "Twitter", handle: "@NovaNoir_", url: "https://x.com/NovaNoir_" },
-  { label: "Email", handle: "muel@nova.gal", url: "mailto:muel@nova.gal" },
+  { label: "GitHub", handle: "@"+profile.github.split("/").at(-1), url: profile.github },
+  { label: "Blog", handle: profile.blogPublic.replace(/^https?:\/\/|\/$/g, ""), url: profile.blog },
+  { label: "Twitter", handle: "@"+profile.twitter.split("/").at(-1), url: profile.twitter },
+  { label: "Email", handle: profile.email, url: "mailto:"+profile.email },
 ];
 
 export const nav = [
@@ -215,6 +279,21 @@ export const sectionTitles = {
   contact: { kana: "コンタクト", title: "Contact" },
 } as const;
 
+/** Copy specific to the published CV. Shared profile facts live above. */
+export const cv = {
+  year: "2026",
+  nameLine: `muel — ${profile.role.toLowerCase()}, ${profile.cvTagline.toLowerCase()}, cat person`,
+  research: `THU@${groups.thu} & PKU@${groups.pku}`,
+  academic: "北京大学计算机学院 硕士在读（BUPT 网络空间安全 本科）",
+  competitions: "强网拟态 / 西湖论剑 / HGAME",
+  focus: "方向：内存安全、kernel pwn、调试与工具链",
+  education: [
+    { date: "2025 →", title: "北京大学计算机学院 硕士" },
+    { date: "2021–2025", title: `北京邮电大学 网络空间安全 本科 · CTF / PWN（${groups.ctf}）` },
+  ],
+  blogNote: "ネコのメモ帳",
+};
+
 /** #cv 终端的三条命令；输出直接用 public/cv.txt / cv.md 的真字节（?raw 内联），
     pdf 标签页渲染 302→200 的 HTTP 实录（与 worker/ 路由一一对应） */
 export const cliCmds = [
@@ -228,8 +307,10 @@ export const sideQuestsTitle = "SIDE QUESTS";
 
 /** 零散的界面文案 */
 export const chrome = {
+  title: `${profile.name} — ${profile.role} · ${profile.cvTagline}`,
+  description: `${profile.name} (${profile.alias} / ${profile.legalName}) — ${profile.role.toLowerCase()} at ${cv.research}, retired CTF pwner. ${profile.motto}`,
   /** 页脚像素字 */
   footerLine: "✦ MADE WITH MAGIC & HEART ✦",
   /** 跳到主内容的无障碍链接 */
-  skipToContent: "跳到主要内容",
+  skipToContent: "Skip to main content",
 };

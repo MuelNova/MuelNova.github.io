@@ -1,19 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import {safeContactUrl,safeProjectUrl} from "@/homeboot/siteFrame";
 import type { Star } from "@/data/stars";
-
-/** 窄屏时用移动端坐标 */
-function useIsMobile() {
-  const [m, setM] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 640px)");
-    const on = () => setM(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return m;
-}
 
 const COLORS: Record<Star["color"], { core: string; glow: string }> = {
   pink: { core: "var(--pink)", glow: "rgba(var(--pink-rgb)," },
@@ -24,32 +12,44 @@ const COLORS: Record<Star["color"], { core: string; glow: string }> = {
 
 /** 单颗星：按钮语义，hover/focus/tap 展开气泡卡。 */
 export default function StarNode({
-  star,
+  star, note, isMobile,
   open,
   onToggle,
   onClose,
 }: {
-  star: Star;
+  isMobile: boolean;
+  star: Star; note?:{body:string;foot:string};
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
 }) {
   const c = COLORS[star.color];
   const [hover, setHover] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const isMobile = useIsMobile();
+  const [portalHost, setPortalHost] = useState<Element | null>(null);
+  const bindHost = useCallback((node: HTMLDivElement | null) => {
+    if (node && isMobile) setPortalHost(node.closest("[data-guest-site]") ?? node.ownerDocument.body);
+  }, [isMobile]);
+  const [visited, setVisited] = useState(false);
   // 移动端触屏的 hover/focus 会粘住（按钮不会失焦），只认 open，否则卡片关不掉
   const active = open || (!isMobile && hover);
+  const showCard = visited || active;
+  // Keep a previously opened card mounted so its close transition can finish.
+  if (active && !visited) setVisited(true);
   const sx = isMobile && star.mx != null ? star.mx : star.x;
   const sy = isMobile && star.my != null ? star.my : star.y;
 
   // Esc 关闭
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setHover(false);
+        if (open) onClose();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [active, open, onClose]);
 
   // 气泡卡朝向：星在右半屏往左弹，左半屏往右弹；太靠上往下，太靠下往上
   const flipX = sx > 55;
@@ -57,18 +57,21 @@ export default function StarNode({
 
   return (
     <div
-      ref={wrapRef}
+      ref={bindHost}
       className="anim-star-drift absolute"
       style={{ left: `${sx}%`, top: `${sy}%`, animationDelay: `${star.drift}s`, zIndex: active ? 30 : 10 }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHover(false);
+      }}
     >
       <button
-        aria-expanded={open}
-        aria-label={`${star.label}：${open ? "收起" : "展开"}`}
+        data-site-star={star.id}
+        aria-expanded={active}
+        aria-label={`${star.label}: ${open ? "collapse" : "expand"}`}
         onClick={onToggle}
-        onFocus={() => setHover(true)}
-        onBlur={() => setHover(false)}
         className="group relative block cursor-pointer border-0 bg-transparent p-3"
         style={{ transform: "translate(-50%, -50%)" }}
       >
@@ -108,7 +111,7 @@ export default function StarNode({
       </button>
 
       {/* 气泡卡：桌面原位弹出；移动端 Portal 到 body 屏幕居中（避开 transformed 祖先） */}
-      {isMobile ? (
+      {showCard && (isMobile && portalHost ? (
         createPortal(
           <>
             <div
@@ -117,16 +120,17 @@ export default function StarNode({
               onClick={onClose}
               aria-hidden="true"
             />
-            <div role="dialog" aria-label={star.label} className="star-card-mobile" data-open={active}>
-              <CardBody star={star} color={c.core} />
+            <div role="dialog" aria-label={star.label} inert={!active} className="star-card-mobile" data-open={active}>
+              <CardBody star={star} note={note} color={c.core} />
             </div>
           </>,
-          document.body
+          portalHost
         )
       ) : (
         <div
           role="dialog"
           aria-label={star.label}
+          inert={!active}
           className="star-card"
           style={{
             [flipX ? "right" : "left"]: "50%",
@@ -136,14 +140,14 @@ export default function StarNode({
           }}
           data-open={active}
         >
-          <CardBody star={star} color={c.core} />
+          <CardBody star={star} note={note} color={c.core} />
         </div>
-      )}
+      ))}
     </div>
   );
 }
 
-function CardBody({ star, color }: { star: Star; color: string }) {
+function CardBody({ star, color, note }: { star: Star; color: string; note?:{body:string;foot:string} }) {
   const ct = star.content;
   return (
     <div
@@ -157,6 +161,7 @@ function CardBody({ star, color }: { star: Star; color: string }) {
       <p className="font-pixel text-[10px] tracking-[0.3em]" style={{ color }}>{star.kicker}</p>
       <h3 className="mt-1 font-black text-white">{ct.title}</h3>
 
+      {note?.body&&<p className="mt-2 whitespace-pre-line text-[13px]">{note.body}</p>}
       {ct.kind === "text" && (
         <>
           <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed" style={{ color: "var(--muted)" }}>{ct.body}</p>
@@ -166,29 +171,32 @@ function CardBody({ star, color }: { star: Star; color: string }) {
 
       {ct.kind === "list" && (
         <ul className="mt-2 space-y-1.5">
-          {ct.items.map((it) => (
-            <li key={it.name}>
-              <a href={it.url} target="_blank" rel="noreferrer" className="group text-[13px] no-underline">
-                <span className="font-mono font-bold text-white group-hover:underline">{it.name} ↗</span>{" "}
+          {ct.items.map((it,i) => {
+            const url=safeProjectUrl(it.url);return (
+            <li key={i}>
+              <a href={url} target={url?"_blank":undefined} rel="noreferrer" className="group text-[13px] no-underline">
+                <span className="font-mono font-bold text-white group-hover:underline">{it.name}{url&&" ↗"}</span>{" "}
                 <span style={{ color: "var(--muted)" }}>{it.desc}</span>
               </a>
             </li>
-          ))}
+          )})}
         </ul>
       )}
 
       {ct.kind === "links" && (
         <ul className="mt-2 space-y-1.5">
-          {ct.links.map((l) => (
-            <li key={l.label}>
-              <a href={l.url} target={l.url.startsWith("mailto:") ? undefined : "_blank"} rel="noreferrer" className="group flex justify-between text-[13px] no-underline">
+          {ct.links.map((l,i) => {
+            const url=safeContactUrl(l.url);return (
+            <li key={i}>
+              <a href={url} target={url&&!url.startsWith("mailto:")?"_blank":undefined} rel="noreferrer" className="group flex justify-between text-[13px] no-underline">
                 <span className="font-pixel text-[10px] tracking-widest" style={{ color }}>{l.label}</span>
-                <span className="font-mono text-white group-hover:underline">{l.handle} ↗</span>
+                <span className="font-mono text-white group-hover:underline">{l.handle}{url&&" ↗"}</span>
               </a>
             </li>
-          ))}
+          )})}
         </ul>
       )}
+      {note?.foot&&<p className="mt-2 text-[11px]">{note.foot}</p>}
     </div>
   );
 }

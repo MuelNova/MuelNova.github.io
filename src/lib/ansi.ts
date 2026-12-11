@@ -30,6 +30,7 @@ export function parseAnsi(src: string): AnsiSeg[] {
     buf = "";
   };
 
+  // eslint-disable-next-line no-control-regex -- SGR sequences in the plain-text CV begin with ESC.
   const re = /\x1b\[([0-9;]*)m/g;
   let last = 0;
   let m: RegExpExecArray | null;

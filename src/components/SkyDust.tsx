@@ -1,10 +1,7 @@
-import { useEffect, useRef, type CSSProperties } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { trackScrollProgress } from "@/hooks/scrollProgress";
 import { freshSeed, mulberry32 } from "@/data/skyLayout";
 import { useMotion } from "@/hooks/useMotion";
-
-gsap.registerPlugin(ScrollTrigger);
 
 /**
  * SkyDust —— 下半页的全局星野：同一片天往深处走。
@@ -31,8 +28,7 @@ function makeDust(seed: number, n: number, sizes: number[]) {
   }));
 }
 
-const FAR = makeDust(freshSeed(), 70, [1, 1, 1, 1.5]);
-const NEAR = makeDust(freshSeed(), 30, [1.5, 1.5, 2.25]);
+const fallbackSeed=freshSeed();
 
 function DustLayer({ stars, className, motionOn }: { stars: ReturnType<typeof makeDust>; className: string; motionOn: boolean }) {
   return (
@@ -40,7 +36,7 @@ function DustLayer({ stars, className, motionOn }: { stars: ReturnType<typeof ma
       {stars.map((d) => (
         <span
           key={d.id}
-          className="star-dust"
+          data-body-dust="" className="star-dust"
           style={
             {
               left: `${d.x}%`,
@@ -51,8 +47,8 @@ function DustLayer({ stars, className, motionOn }: { stars: ReturnType<typeof ma
               boxShadow: d.glow ? `0 0 6px 1px ${d.tint}59` : undefined,
               "--o-min": d.oMin,
               "--o-max": d.oMax,
-              animation: motionOn ? `star-twinkle ${d.dur}s ease-in-out ${d.delay}s infinite` : "none",
-              opacity: motionOn ? undefined : (d.oMin + d.oMax) / 2,
+              animation: motionOn && d.id<10 ? `star-twinkle ${d.dur}s ease-in-out ${d.delay}s infinite` : "none",
+              opacity: motionOn && d.id<10 ? undefined : (d.oMin + d.oMax) / 2,
             } as CSSProperties
           }
         />
@@ -61,20 +57,29 @@ function DustLayer({ stars, className, motionOn }: { stars: ReturnType<typeof ma
   );
 }
 
-export default function SkyDust() {
+export default function SkyDust({count,seed}:{count:number;seed?:number}) {
+  const [far,near]=useMemo(()=>{
+    const farCount=Math.ceil(count*.7),actualSeed=seed||fallbackSeed
+    return [makeDust(actualSeed,farCount,[1,1,1.5]),makeDust(actualSeed^0x51ef,count-farCount,[1.5,2,2.5])]
+  },[count,seed]);
   const { motionOn } = useMotion();
   const ref = useRef<HTMLDivElement>(null);
 
-  // 下潜视差：近层退得快、远层退得慢（scrub 跟随滚动，不打断吸附分页）
+  const hasDust = count > 0;
   useEffect(() => {
-    if (!motionOn || !ref.current) return;
-    const ctx = gsap.context(() => {
-      const trig = { trigger: ref.current, start: "top bottom", end: "bottom top", scrub: 1 } as const;
-      gsap.to(".dust-far", { yPercent: -5, ease: "none", scrollTrigger: trig });
-      gsap.to(".dust-near", { yPercent: -12, ease: "none", scrollTrigger: trig });
-    }, ref);
-    return () => ctx.revert();
-  }, [motionOn]);
+    const layer = ref.current;
+    if (!motionOn || !hasDust || !layer) return;
+    const stop = trackScrollProgress(layer, "body", progress => {
+      layer.style.setProperty("--dust-far-y", `${-5 * progress}%`);
+      layer.style.setProperty("--dust-near-y", `${-12 * progress}%`);
+    });
+    return () => {
+      stop();
+      layer.style.removeProperty("--dust-far-y");
+      layer.style.removeProperty("--dust-near-y");
+    };
+  }, [motionOn, hasDust]);
+  if(!count)return null;
 
   return (
     <div ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
@@ -87,8 +92,8 @@ export default function SkyDust() {
         className="anim-glow absolute -right-40 top-[58%] h-[28rem] w-[28rem] rounded-full opacity-25"
         style={{ background: "radial-gradient(circle, rgba(var(--cyan-rgb),.1), transparent 62%)", animationDelay: "-6s" }}
       />
-      <DustLayer stars={FAR} className="dust-far opacity-70" motionOn={motionOn} />
-      <DustLayer stars={NEAR} className="dust-near opacity-80" motionOn={motionOn} />
+      <DustLayer stars={far} className="dust-far opacity-70" motionOn={motionOn} />
+      <DustLayer stars={near} className="dust-near opacity-80" motionOn={motionOn} />
       {/* 一颗下半页专属的流星（班次与首屏错开） */}
       <div className="shooting-star shooting-star-b" style={{ top: "22%", left: "-10%", width: 120 }} />
     </div>

@@ -1,0 +1,6 @@
+root.tar.gz
+part-*.bin
+manifest.json
+SOURCE.txt
+.stage-*
+indexed/

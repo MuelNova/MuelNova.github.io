@@ -1,0 +1,490 @@
+{
+  "version": 1,
+  "arch": "aarch64",
+  "elfSha256": "8d9186ed5299c2d8e7440a558005479cfee39fbf0091d9765ff8f753230aa9d1",
+  "source": "QEMU · ARM64 Linux · ptrace single-step",
+  "frames": [
+    {
+      "pc": "0x4000b0",
+      "instruction": "mov x0, #1",
+      "bytes": "200080d2",
+      "registers": {
+        "pc": "0x4000b0",
+        "pstate": "0x1000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x0",
+        "x1": "0x0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x0",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x0",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": ""
+    },
+    {
+      "pc": "0x4000b4",
+      "instruction": "adr x1, 0x4000d0",
+      "bytes": "e1000010",
+      "registers": {
+        "pc": "0x4000b4",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x1",
+        "x1": "0x0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x0",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x0",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": ""
+    },
+    {
+      "pc": "0x4000b8",
+      "instruction": "mov x2, #154",
+      "bytes": "421380d2",
+      "registers": {
+        "pc": "0x4000b8",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x1",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x0",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x0",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": ""
+    },
+    {
+      "pc": "0x4000bc",
+      "instruction": "mov x8, #64",
+      "bytes": "080880d2",
+      "registers": {
+        "pc": "0x4000bc",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x1",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x9a",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x0",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": ""
+    },
+    {
+      "pc": "0x4000c0",
+      "instruction": "svc #0",
+      "bytes": "010000d4",
+      "registers": {
+        "pc": "0x4000c0",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x1",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x9a",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x40",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": ""
+    },
+    {
+      "pc": "0x4000c4",
+      "instruction": "mov x0, #0",
+      "bytes": "000080d2",
+      "registers": {
+        "pc": "0x4000c4",
+        "pstate": "0x1000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x9a",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x9a",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x40",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": "Muel Nova / Miao Zhao\nSecurity researcher. PKU CS, BUPT alumnus.\nI study memory safety and build tools for debugging Linux.\nzm.md  |  github.com/MuelNova\n"
+    },
+    {
+      "pc": "0x4000c8",
+      "instruction": "mov x8, #93",
+      "bytes": "a80b80d2",
+      "registers": {
+        "pc": "0x4000c8",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x0",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x9a",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x40",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": "Muel Nova / Miao Zhao\nSecurity researcher. PKU CS, BUPT alumnus.\nI study memory safety and build tools for debugging Linux.\nzm.md  |  github.com/MuelNova\n"
+    },
+    {
+      "pc": "0x4000cc",
+      "instruction": "svc #0",
+      "bytes": "010000d4",
+      "registers": {
+        "pc": "0x4000cc",
+        "pstate": "0x201000",
+        "sp": "0xffffc39b76a0",
+        "x0": "0x0",
+        "x1": "0x4000d0",
+        "x10": "0x0",
+        "x11": "0x0",
+        "x12": "0x0",
+        "x13": "0x0",
+        "x14": "0x0",
+        "x15": "0x0",
+        "x16": "0x0",
+        "x17": "0x0",
+        "x18": "0x0",
+        "x19": "0x0",
+        "x2": "0x9a",
+        "x20": "0x0",
+        "x21": "0x0",
+        "x22": "0x0",
+        "x23": "0x0",
+        "x24": "0x0",
+        "x25": "0x0",
+        "x26": "0x0",
+        "x27": "0x0",
+        "x28": "0x0",
+        "x29": "0x0",
+        "x3": "0x0",
+        "x30": "0x0",
+        "x4": "0x0",
+        "x5": "0x0",
+        "x6": "0x0",
+        "x7": "0x0",
+        "x8": "0x5d",
+        "x9": "0x0"
+      },
+      "stack": [
+        {
+          "address": "0xffffc39b76a0",
+          "value": "0x1"
+        },
+        {
+          "address": "0xffffc39b76a8",
+          "value": "0xffffc39b7fec"
+        },
+        {
+          "address": "0xffffc39b76b0",
+          "value": "0x0"
+        },
+        {
+          "address": "0xffffc39b76b8",
+          "value": "0x0"
+        }
+      ],
+      "stdout": "Muel Nova / Miao Zhao\nSecurity researcher. PKU CS, BUPT alumnus.\nI study memory safety and build tools for debugging Linux.\nzm.md  |  github.com/MuelNova\n"
+    }
+  ],
+  "exitCode": 0,
+  "stdout": "Muel Nova / Miao Zhao\nSecurity researcher. PKU CS, BUPT alumnus.\nI study memory safety and build tools for debugging Linux.\nzm.md  |  github.com/MuelNova\n"
+}

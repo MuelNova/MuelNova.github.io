@@ -273,8 +273,32 @@ html[data-motion="on"] .anim-glow {
 }
 
 /* ---------- 粘滞滚动（deck 模式）：星空首屏 + 每个面板吸附成「一页一页」 ---------- */
+.sky-lab-link {
+  position: absolute;
+  z-index: 35;
+  right: clamp(1rem, 4vw, 4rem);
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .55rem .85rem;
+  border: 1px solid rgba(152, 231, 244, .32);
+  border-radius: 2rem;
+  background: rgba(18, 16, 37, .84);
+  color: #dcf9ff;
+  font: 500 .8rem var(--font-mono, monospace);
+}
+.sky-lab-link:hover, .sky-lab-link:focus-visible { border-color: var(--cyan); color: white; }
+.sky-lab-link > span:first-child { color: var(--cyan); }
+@media (max-width: 620px) {
+  .sky-lab-link { bottom: 5rem; right: 50%; transform: translateX(50%); white-space: nowrap; }
+}
+.elf-lab-link { color: var(--t1); margin-right: .5em; }
+.elf-lab-link span { color: var(--accent); font-size: .85em; }
+.elf-lab-link:hover { text-decoration: underline; }
+html:has(.kl-page):not([data-paging]) { scroll-snap-type: none; }
 /* 吸附常驻（与 motion 无关），JS 磁吸接管时（html[data-paging]）才关闭原生 snap：
-   · motion=on 且桌面端：useDeckPaging 磁吸（滑动跟手，停稳后 GSAP 短补间）
+   · motion=on 且桌面端：useDeckPaging 磁吸（滑动跟手，停稳后短补间）
    · motion=on 触屏端：原生 mandatory snap（平滑收尾）
    · still（motion=off）：原生 mandatory snap，但 scroll-behavior=auto → 瞬时吸附、无动画
    吸附点与视口上沿对齐，Nav 高度由 section 内边距补偿（--nav-h）；
@@ -789,6 +813,20 @@ html[data-motion="off"] *::after {
 /* ============================================================
    星空首屏
    ============================================================ */
+/* Native transforms preserve the hint's horizontal Tailwind translation. */
+html[data-motion="on"] #sky .hero-copy {
+  translate: 0 var(--sky-title-y, 0%);
+}
+html[data-motion="on"] #sky:not([data-static-sky]) .sky-layer {
+  translate: 0 var(--sky-layer-y, 0%);
+}
+html[data-motion="on"] #sky:not([data-static-sky]) .star-layer {
+  translate: 0 var(--sky-star-y, 0%);
+  scale: var(--sky-star-scale, 1);
+}
+html[data-motion="on"] .dust-far { translate: 0 var(--dust-far-y, 0%); }
+html[data-motion="on"] .dust-near { translate: 0 var(--dust-near-y, 0%); }
+
 @keyframes star-drift {
   0%,
   100% {
@@ -866,6 +904,11 @@ html[data-motion="off"] .star-card {
   pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
 }
+@starting-style {
+  .star-card[data-open="true"] { opacity: 0; transform: scale(.4) translateY(8px); }
+  .star-card-mobile[data-open="true"] { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
+  .star-card-backdrop[data-open="true"] { opacity: 0; }
+}
 html[data-motion="off"] .star-card-mobile {
   transition: none;
 }
@@ -898,7 +941,6 @@ html[data-motion="on"] .constellation-line {
 .star-dust {
   position: absolute;
   border-radius: 9999px;
-  will-change: opacity;
 }
 
 /* 四时天空：四层天幕常驻，只有当前时辰的那层 opacity=1，交叉淡化换天 */
@@ -1060,3 +1102,9 @@ a:focus-visible .nav-star.nav-star-active {
   opacity: 1;
   filter: drop-shadow(0 0 5px rgba(var(--pink-rgb), 0.8));
 }
+
+.home-gdb-held { position:relative; z-index:50; width:min(100%,70rem); margin:0 auto; }
+.home-gdb-exit { position:absolute; z-index:50; left:50%; transform:translateX(-50%); bottom:1.3rem; width:min(calc(100% - 2rem),62rem); }
+
+#sky[data-sky-paused] :is(.star-layer,.hero-copy,.sky-layer) *,
+#sky[data-sky-paused] .constellation-line { animation-play-state: paused !important; }

@@ -1,9 +1,11 @@
 import Section from "@/components/Section";
 import CardFace, { ACCENTS } from "@/components/CardFace";
-import { about, sectionTitles } from "@/data/content";
+import {useSiteContent} from "@/homeboot/useSiteContent";
+import { about as baseAbout, sectionTitles as headings } from "@/data/content";
 import type { CSSProperties } from "react";
 
 export default function About() {
+  const page=useSiteContent(),about=page?.about??baseAbout,sectionTitles=page?.sectionTitles??headings;
   return (
     <Section id="about" kana={sectionTitles.about.kana} title={sectionTitles.about.title}>
       <div className="grid gap-8 md:grid-cols-5">
@@ -11,7 +13,7 @@ export default function About() {
         <div className="space-y-4 md:col-span-3">
           {about.paragraphs.map((p, i) => (
             <p
-              key={i}
+              key={i} data-about-paragraph={i}
               className="text-[15px] leading-[1.85]"
               style={{ color: i === 0 ? "var(--t1)" : "var(--t2)" }}
             >
@@ -27,7 +29,7 @@ export default function About() {
           <CardFace />
           {about.facts.map((f, i) => (
             <div
-              key={f.k}
+              key={i}
               className={i > 0 ? "mt-3 border-t pt-3" : ""}
               style={{ borderColor: "var(--hairline)" }}
             >

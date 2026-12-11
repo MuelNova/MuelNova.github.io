@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useMotion } from "@/hooks/useMotion";
 
 const TRAIL_TINTS = ["#ffffff", "var(--pink)", "var(--cyan)", "var(--yellow)"];
@@ -11,17 +12,9 @@ const MAX_PARTICLES = 18;
  */
 export default function WandCursor() {
   const { motionOn } = useMotion();
-  const [finePointer, setFinePointer] = useState(false);
+  const finePointer = useMediaQuery("(pointer: fine)");
   const layerRef = useRef<HTMLDivElement>(null);
   const starRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(pointer: fine)");
-    const on = () => setFinePointer(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
 
   const enabled = motionOn && finePointer;
 
@@ -53,12 +46,23 @@ export default function WandCursor() {
       layer.appendChild(p);
     };
 
+    const tick = () => {
+      const moving = Math.abs(tx - x) + Math.abs(ty - y) > 0.4;
+      x = moving ? x + (tx - x) * 0.16 : tx;
+      y = moving ? y + (ty - y) * 0.16 : ty;
+      star.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      raf = moving ? requestAnimationFrame(tick) : 0;
+    };
+
     const onMove = (e: PointerEvent) => {
       const r = layer.getBoundingClientRect();
       const px = e.clientX - r.left;
       const py = e.clientY - r.top;
       if (px < 0 || py < 0 || px > r.width || py > r.height) {
         star.style.opacity = "0";
+        started = false;
+        cancelAnimationFrame(raf);
+        raf = 0;
         return;
       }
       tx = px;
@@ -71,6 +75,7 @@ export default function WandCursor() {
         started = true;
       }
       star.style.opacity = "1";
+      if (!raf) raf = requestAnimationFrame(tick);
       const dx = px - lastSX;
       const dy = py - lastSY;
       if (dx * dx + dy * dy > SPAWN_GAP * SPAWN_GAP) {
@@ -80,15 +85,7 @@ export default function WandCursor() {
       }
     };
 
-    const tick = () => {
-      x += (tx - x) * 0.16;
-      y += (ty - y) * 0.16;
-      star.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-      raf = requestAnimationFrame(tick);
-    };
-
     window.addEventListener("pointermove", onMove, { passive: true });
-    raf = requestAnimationFrame(tick);
     return () => {
       window.removeEventListener("pointermove", onMove);
       cancelAnimationFrame(raf);

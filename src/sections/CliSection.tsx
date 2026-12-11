@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import {hasPaint,useSitePaint} from "@/homeboot/useSiteContent";
+import type {SiteFrame} from "@/homeboot/siteFrame";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRemix } from "@/remix/useRemix";
 import Section from "@/components/Section";
 import CardFace from "@/components/CardFace";
 import { cliCmds, profile, sectionTitles } from "@/data/content";
@@ -49,7 +52,12 @@ const delayOf = (i: number) => ({ animationDelay: `${Math.min(i * 0.03, 1.2)}s` 
 const ART_FONT = '"SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "PingFang SC", monospace';
 const hasArt = (segs: AnsiSeg[]) => segs.some((s) => /[\u2500-\u259F]/.test(s.text));
 
-export default function CliSection() {
+export default function CliSection({site}: {site?:SiteFrame|null}) {
+  const headings=site?.sectionTitles??sectionTitles, navReady=hasPaint(useSitePaint(),"navigation")
+  const txt=site?.cvText,md=site?.cvMarkdown
+  const txtLines=useMemo(()=>txt===undefined?TXT_LINES:parseAnsiLines(txt),[txt])
+  const mdLines=useMemo(()=>md===undefined?MD_LINES:md.replace(/\n$/,"").split("\n"),[md])
+  const { launch, editable } = useRemix();
   const [active, setActive] = useState<CmdId>("txt");
   const [copied, setCopied] = useState(false);
   const [pdfBytes, setPdfBytes] = useState<number | null>(null);
@@ -61,14 +69,15 @@ export default function CliSection() {
 
   // content-length 现场取（dev 由 vite 伺服，生产由 CF Assets 伺服）
   useEffect(() => {
+    if(active!=="pdf" || pdfBytes!==null)return;
     fetch("/cv.pdf", { method: "HEAD" })
       .then((r) => {
         const n = Number(r.headers.get("content-length"));
         if (r.ok && Number.isFinite(n) && n > 0) setPdfBytes(n);
       })
       .catch(() => {});
-    return () => window.clearTimeout(copyTimer.current);
-  }, []);
+  }, [active,pdfBytes]);
+  useEffect(()=>()=>window.clearTimeout(copyTimer.current),[]);
 
   const copyCmd = async () => {
     try {
@@ -101,17 +110,18 @@ export default function CliSection() {
   };
 
   return (
-    <Section id="cv" kana={sectionTitles.cv.kana} title={sectionTitles.cv.title}>
-      <div className="term">
+    <Section id="cv" kana={headings.cv.kana} title={site?.cvTitle??headings.cv.title}>
+      <div className="term" role="region" aria-label={navReady?headings.cv.title:undefined}>
         <CardFace pin={false} />
         {/* 台头：提示符身份 + raw 出口 + 复制命令 */}
         <div className="term-titlebar">
-          <p aria-hidden="true">
+          <p aria-hidden="true">{navReady&&<span className="doc-key mr-2">{headings.cv.title}</span>}
             <span style={{ color: "var(--sig)" }}>nova</span>@<span style={{ color: "var(--accent)" }}>zm.md</span>:~
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {editable && <button type="button" className="term-copy" onClick={() => launch()}>Edit this page</button>}
             <a
-              href={profile.cvTxt}
+              href={site?"data:text/plain;charset=utf-8,"+encodeURIComponent(site.cvText):profile.cvTxt} download={site?"cv.txt":undefined}
               type="text/plain"
               className="transition hover:underline"
               style={{ color: "var(--t3)" }}
@@ -123,7 +133,7 @@ export default function CliSection() {
               onClick={copyCmd}
               data-copied={copied}
               className="term-copy"
-              aria-label={`复制命令 ${activeCmd.cmd}`}
+              aria-label={`Copy command ${activeCmd.cmd}`}
             >
               {copied ? "copied ✓" : "copy cmd"}
             </button>
@@ -131,7 +141,7 @@ export default function CliSection() {
         </div>
 
         {/* 三条命令（tablist）：点哪条跑哪条 */}
-        <div className="term-tabs" role="tablist" aria-label="选择要运行的命令" onKeyDown={onTabsKeyDown}>
+        <div className="term-tabs" role="tablist" aria-label="Choose a CV command" onKeyDown={onTabsKeyDown}>
           {cliCmds.map((c, i) => {
             const on = c.id === active;
             return (
@@ -169,8 +179,8 @@ export default function CliSection() {
           </p>
 
           {active === "txt" && (
-            <pre key="txt" aria-label="curl zm.md 的输出（cv.txt 原文，含 ANSI 着色）" className="mt-1">
-              {TXT_LINES.map((segs, i) => {
+            <pre key="txt" aria-label="curl zm.md output (ANSI text CV)" className="mt-1">
+              {txtLines.map((segs, i) => {
                 const art = hasArt(segs);
                 return (
                   <span
@@ -187,8 +197,8 @@ export default function CliSection() {
           )}
 
           {active === "md" && (
-            <pre key="md" aria-label="curl zm.md/cv.md 的输出（cv.md 原文）" className="mt-1" style={{ color: "var(--t2)" }}>
-              {MD_LINES.map((line, i) => (
+            <pre key="md" aria-label="curl zm.md/cv.md output (Markdown CV)" className="mt-1" style={{ color: "var(--t2)" }}>
+              {mdLines.map((line, i) => (
                 <span key={i} className="term-out-line" style={delayOf(i)}>
                   {line || " "}
                 </span>
@@ -198,7 +208,7 @@ export default function CliSection() {
 
           {active === "pdf" && (
             <div key="pdf">
-              <pre aria-label="curl -sIL zm.md/pdf 的输出（302 → 200 实录）" className="mt-1">
+              <pre aria-label="HTTP headers for the PDF" className="mt-1">
                 <span className="term-out-line" style={{ color: "var(--t1)", ...delayOf(0) }}>
                   HTTP/2 302
                 </span>
@@ -224,7 +234,7 @@ export default function CliSection() {
                 <a href="/cv.pdf" download="cv.pdf" className="term-copy" style={{ textDecoration: "none" }}>
                   ↓ cv.pdf
                 </a>
-                <span className="doc-key"># 拿到文件本身：curl -L zm.md/pdf -o cv.pdf</span>
+                <span className="doc-key"># Download the PDF: curl -L zm.md/pdf -o cv.pdf</span>
               </div>
             </div>
           )}

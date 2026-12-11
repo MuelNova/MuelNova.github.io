@@ -5,12 +5,12 @@ import { useEffect, useRef } from "react";
  * CSS 负责动画本身（blur + 上浮）；motion=off 时 .reveal 直接可见。
  * 同一 IO 也喂给章节头星座的描画动画（.in-view 挂在 section 上）。
  */
-export function useRevealAll<T extends HTMLElement>() {
+export function useRevealAll<T extends HTMLElement>(active = true) {
   const ref = useRef<T>(null);
 
   useEffect(() => {
     const root = ref.current;
-    if (!root) return;
+    if (!active || !root) return;
     const els = Array.from(root.querySelectorAll<HTMLElement>(".reveal, .deck-panel"));
     if (els.length === 0) return;
 
@@ -31,7 +31,7 @@ export function useRevealAll<T extends HTMLElement>() {
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, []);
+  }, [active]);
 
   return ref;
 }

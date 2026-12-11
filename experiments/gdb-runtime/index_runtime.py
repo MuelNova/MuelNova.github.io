@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Turn the verified site overlay into a read-only, demand-paged Pwndbg tree.
+
+Only /opt/pwndbg is exported. The guest's base root remains intact, so its
+ordinary writable /tmp and its own init and shell are unchanged.
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import posixpath
+import tarfile
+import tempfile
+
+CHUNK_BYTES = 1024 * 1024
+PREFIX = "opt/pwndbg"
+MAX_ENTRIES = 150_000
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def store_blob(output, raw, level):
+    body = gzip.compress(raw, compresslevel=level, mtime=0)
+    sha = hashlib.sha256(body).hexdigest()
+    path = output / (sha + ".gz.bin")
+    if not path.exists():
+        temporary = tempfile.NamedTemporaryFile(dir=output, delete=False)
+        try:
+            with temporary as f:
+                f.write(body)
+                os.fchmod(f.fileno(), 0o644)
+            os.replace(temporary.name, path)
+        finally:
+            Path(temporary.name).unlink(missing_ok=True)
+    return dict(sha256=sha, size=len(body), rawSize=len(raw))
+
+
+def build_index(archive, output, chunk_size=CHUNK_BYTES):
+    output.mkdir(parents=True, exist_ok=True)
+    entries = {}
+    chunks = []
+    buf = bytearray()
+    offset = 0
+    loader = None
+    # The overlay was already verified while packaging. Work in tar-stream order:
+    # no 650+ MiB temporary tree, no random reads in the gzip, one compressor.
+    with tarfile.open(archive, "r|gz") as src:
+        for m in src:
+            name = m.name.rstrip("/")
+            if name.startswith("/") or ".." in PurePosixPath(name).parts or "\\" in name:
+                raise ValueError(f"Invalid overlay path: {name}")
+            if name == "lib/ld-linux-aarch64.so.1" and m.issym():
+                loader = posixpath.normpath(posixpath.join("/lib", m.linkname))
+            if name != PREFIX and not name.startswith(PREFIX + "/"):
+                continue
+            path = name[len(PREFIX):] or "/"
+            if path in entries or len(entries) >= MAX_ENTRIES:
+                raise ValueError(f"Duplicate or excessive tree entry {path}")
+            mode = m.mode & 0o777
+            if m.isdir():
+                entries[path] = ["d", mode]
+            elif m.issym():
+                dest = posixpath.normpath(posixpath.join(posixpath.dirname(name), m.linkname))
+                if not dest.startswith(PREFIX + "/") and dest != PREFIX:
+                    raise ValueError(f"Link outside mount: {path}")
+                entries[path] = ["l", mode, m.linkname]
+            elif m.islnk():
+                if not m.linkname.startswith(PREFIX + "/"):
+                    raise ValueError(f"Hard link outside mount: {path}")
+                entries[path] = ["h", m.linkname[len(PREFIX):]]
+            elif m.isreg():
+                entries[path] = ["f", mode, offset, m.size]
+                remaining = m.size
+                stream = src.extractfile(m)
+                while remaining:
+                    data = stream.read(min(remaining, chunk_size - len(buf)))
+                    if not data:
+                        raise ValueError(f"Short read: {path}")
+                    buf.extend(data)
+                    remaining -= len(data)
+                    offset += len(data)
+                    if len(buf) == chunk_size:
+                        chunks.append(store_blob(output, buf, 4))
+                        buf.clear()
+            else:
+                raise ValueError(f"Unsupported overlay entry: {path}")
+    if buf:
+        chunks.append(store_blob(output, buf, 4))
+    if not loader or not loader.startswith("/" + PREFIX + "/") or loader[len(PREFIX)+1:] not in entries:
+        raise ValueError("Missing ARM64 loader within /opt/pwndbg")
+    if "/bin/pwndbg" not in entries:
+        raise ValueError("Missing Pwndbg launcher")
+    body = dict(version=1, chunkSize=chunk_size, total=offset, interp=loader, chunks=chunks, entries=entries)
+    index = store_blob(output, encode(body), 5)
+    return dict(version=1, index=index)
+
+
+def reuse_overlay(folder):
+    manifest_file = folder / "manifest.json"
+    manifest = json.loads(manifest_file.read_bytes())
+    archive = folder / "root.tar.gz"
+    digest = hashlib.sha256()
+    with archive.open("rb") as f:
+        for piece in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(piece)
+    if manifest["size"] != archive.stat().st_size or manifest["sha256"] != digest.hexdigest():
+        raise ValueError("Local archive does not match the verified runtime manifest")
+    manifest["indexed"] = build_index(archive, folder / "indexed")
+    # Publish the manifest only after every immutable blob exists.
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
+        f.write(json.dumps(manifest, indent=2).encode())
+        os.fchmod(f.fileno(), 0o644)
+    os.replace(f.name, manifest_file)
+    print("Indexed Pwndbg runtime ready.", flush=True)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Index an existing verified Pwndbg overlay without downloading it again.")
+    ap.add_argument("directory", type=Path, nargs="?", default=Path(__file__).resolve().parents[2]/"public/lab/gdb-runtime")
+    reuse_overlay(ap.parse_args().directory.resolve())

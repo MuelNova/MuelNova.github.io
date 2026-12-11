@@ -1,6 +1,6 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useMotion } from "@/hooks/useMotion";
-import { freshSeed, mulberry32 } from "@/data/skyLayout";
+import { mulberry32 } from "@/data/skyLayout";
 
 /**
  * StarSky —— anime 风夜空场景（纯 CSS，装饰层，aria-hidden）。
@@ -60,11 +60,11 @@ function currentPhase(): PhaseKey {
 
 /* ---------- 程序化星尘：当场取随机种子，每次到访/刷新换一片星野 ---------- */
 const DUST_TINTS = ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffd7f0", "#d0f4ff", "#ffe8a8"];
-const DUST_SIZES = [1, 1, 1, 1.5, 1.5, 2.25];
+const DUST_SIZES = [1.25, 1.5, 1.75, 2, 2.4, 3];
 
-const DUST = (() => {
-  const rng = mulberry32(freshSeed());
-  return Array.from({ length: 120 }, (_, i) => {
+function makeDust(seed: number, count: number) {
+  const rng = mulberry32(seed ^ 0xb52eca);
+  return Array.from({ length: count }, (_, i) => {
     const size = DUST_SIZES[Math.floor(rng() * DUST_SIZES.length)];
     return {
       id: i,
@@ -72,29 +72,35 @@ const DUST = (() => {
       y: rng() * 100,
       size,
       tint: DUST_TINTS[Math.floor(rng() * DUST_TINTS.length)],
-      oMin: 0.05 + rng() * 0.21,
-      oMax: 0.13 + rng() * 0.81,
+      oMin: 0.22 + rng() * 0.25,
+      oMax: 0.57 + rng() * 0.4,
       dur: 2.4 + rng() * 5.2,
       delay: -rng() * 9,
       glow: size >= 2.25 || rng() > 0.85,
     };
   });
-})();
+}
 
-export default function StarSky() {
+export default memo(function StarSky({ phase: override, seed, count, tint, quiet=false,visible=true,bare=false }: { phase: PhaseKey | "auto"; seed: number; count:number; tint?:string;quiet?:boolean;visible?:boolean;bare?:boolean }) {
+  const dust = useMemo(() => makeDust(seed, count), [seed, count]);
   const { motionOn } = useMotion();
-  const [phase, setPhase] = useState<PhaseKey>(currentPhase);
+  const [clockPhase, setPhase] = useState<PhaseKey>(currentPhase);
+  const phase = override === "auto" ? clockPhase : override;
 
   // 每隔几分钟看一眼时间，跨时刻时天幕慢慢淡化过去
   useEffect(() => {
+    if(override!=="auto"||quiet||!visible)return;
     const t = window.setInterval(() => setPhase(currentPhase()), 5 * 60 * 1000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [override,quiet,visible]);
 
   const now = SKY[phase];
+  if(quiet)return <div aria-hidden="true" data-sky-phase={bare?undefined:phase} className="pointer-events-none absolute inset-0" style={bare?undefined:{background:now.sky}}>
+    {dust.map(d=><span key={d.id} data-sky-dust="" className="star-dust" style={{left:d.x+'%',top:d.y+'%',width:d.size,height:d.size,background:tint??d.tint,opacity:(d.oMax+d.oMin)/2}}/>)}
+  </div>;
 
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div aria-hidden="true" data-sky-phase={phase} className="pointer-events-none absolute inset-0 overflow-hidden">
       {/* 四时天幕：四层常驻，交叉淡化换班 */}
       {PHASE_ORDER.map((p) => (
         <div key={p} className="sky-phase absolute inset-0" style={{ opacity: p === phase ? 1 : 0 }}>
@@ -120,22 +126,22 @@ export default function StarSky() {
 
       {/* 星尘野：120 颗远星，各自的明灭周期与深度（时辰越晚越亮） */}
       <div className="sky-phase absolute inset-0" style={{ opacity: now.starDim }}>
-        {DUST.map((d) => (
+        {dust.map((d) => (
           <span
             key={d.id}
-            className="star-dust"
+            data-sky-dust="" className="star-dust"
             style={
               {
                 left: `${d.x}%`,
                 top: `${d.y}%`,
                 width: d.size,
                 height: d.size,
-                background: d.tint,
-                boxShadow: d.glow ? `0 0 6px 1px ${d.tint}59` : undefined,
+                background: tint ?? d.tint,
+                boxShadow: d.glow ? `0 0 6px 1px ${tint ?? d.tint}59` : undefined,
                 "--o-min": d.oMin,
                 "--o-max": d.oMax,
-                animation: motionOn ? `star-twinkle ${d.dur}s ease-in-out ${d.delay}s infinite` : "none",
-                opacity: motionOn ? undefined : (d.oMin + d.oMax) / 2,
+                animation: motionOn && d.id < 24 ? `star-twinkle ${d.dur}s ease-in-out ${d.delay}s infinite` : "none",
+                opacity: motionOn && d.id < 24 ? undefined : (d.oMin + d.oMax) / 2,
               } as CSSProperties
             }
           />
@@ -143,8 +149,8 @@ export default function StarSky() {
       </div>
 
       {/* 流星：两条不同的轨道与班次， motion=off 时整颗消失 */}
-      <div className="shooting-star shooting-star-a" style={{ top: "14%", right: "-8%", width: 150 }} />
-      <div className="shooting-star shooting-star-b" style={{ top: "30%", left: "-10%", width: 110 }} />
+      {count>0&&<><div className="shooting-star shooting-star-a" style={{ top: "14%", right: "-8%", width: 150 }} />
+      <div className="shooting-star shooting-star-b" style={{ top: "30%", left: "-10%", width: 110 }} /></>}
 
       {/* 魔法月亮 + 魔法阵（右上，anime 感锚点；移动端缩小靠边） */}
       <div className="absolute right-[-8%] top-[4%] h-36 w-36 sm:right-[10%] sm:top-[10%] sm:h-56 sm:w-56" style={{ zIndex: 2 }}>
@@ -210,4 +216,4 @@ export default function StarSky() {
       <div className="absolute inset-x-0 bottom-0 h-24" style={{ background: "linear-gradient(transparent, var(--bg))" }} />
     </div>
   );
-}
+})

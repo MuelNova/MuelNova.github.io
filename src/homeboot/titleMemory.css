@@ -1,0 +1,12 @@
+.gd-title-bytes {padding:.45rem 0 .25rem;color:#d1cddd}
+.gd-title-bytes summary {cursor:pointer;color:#eee9f8}
+.gd-title-bytes summary code {color:#a6e8d6;margin-inline-start:.35rem}
+.gd-title-bytes p {margin:.4rem 0;line-height:1.45}
+.gd-byte-grid {width:max-content;max-width:100%;font:400 .74rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.gd-byte-grid>div {display:grid;grid-template-columns:2.7em repeat(8,2.25em);align-items:center}
+.gd-byte-grid small {color:#a69fb8}
+.gd-byte-grid code {text-align:center}
+.gd-byte-grid [data-first-nul] {background:#a6e8d6;color:#101719;border-radius:.2rem}
+.gd-byte-result {color:#d3bdf5}
+.gd-byte-recipes {display:flex;gap:.3rem .6rem;flex-wrap:wrap}
+.gd-byte-recipes button {font:inherit;color:#a6e8d6;background:none;border:1px solid #544d64;border-radius:.3rem;padding:.15rem .4rem;cursor:pointer}

@@ -1,13 +1,10 @@
 import { useEffect } from "react";
-import gsap from "gsap";
-import { ScrollToPlugin } from "gsap/ScrollToPlugin";
 import { useMotion } from "@/hooks/useMotion";
-
-gsap.registerPlugin(ScrollToPlugin);
+import { useMediaQuery } from "./useMediaQuery";
 
 /**
  * deck 磁吸（仅桌面 pointer:fine 且 motion=on 时接管）：
- * 滚动全程原生跟手；一次手势停稳后，用一记短促的 GSAP 补间把视图吸到吸附点：
+ * 滚动全程原生跟手；一次手势停稳后，用一记短促的补间把视图吸到吸附点：
  *   · 轻拂（位移 < NOTCH）        → 弹回最近吸附点
  *   · 明确翻页（≥ NOTCH，滚轮一格/触控板重拂） → 沿手势方向翻一页
  *   · 大惯性甩过好几页            → 就近落点，不做长距离回拉
@@ -22,7 +19,6 @@ const SETTLE_MS = 90; // 滚动空闲这么久认为一次手势结束（磁吸�
 const NOTCH = 90; // 手势累计位移达到它即视为「翻一页」意图
 const NEAREST_MAX = 0.6; // 就近吸附允许的最大距离（屏高比）
 const DIRECT_MAX = 1.1; // 定向翻页允许的最大回拉距离（屏高比）
-const EASE = "expo.out"; // 与全站 --ease-out 同族的收尾曲线
 
 function docY(el: HTMLElement): number {
   return el.getBoundingClientRect().top + window.scrollY;
@@ -40,17 +36,18 @@ function snapY(el: HTMLElement): number {
     : docY(el);
 }
 
-export function useDeckPaging() {
+export function useDeckPaging(enabled = true) {
   const { motionOn } = useMotion();
+  const finePointer = useMediaQuery("(pointer: fine)");
 
   useEffect(() => {
-    if (!motionOn || !window.matchMedia("(pointer: fine)").matches) return;
+    if (!enabled || !motionOn || !finePointer) return;
 
     // 标记后 CSS 端同步关闭：原生 scroll-snap、全局 smooth（见 index.css），避免与补间打架
     const root = document.documentElement;
     root.setAttribute("data-paging", "");
 
-    let gliding = false;
+    let glideFrame = 0;
     let settleTimer = 0;
     let lastArrowKey = 0;
     // 手势识别：累计一次连贯滚动的位移与起点（触控板惯性天然是连续事件流）
@@ -58,24 +55,25 @@ export function useDeckPaging() {
     let startY: number | null = null;
     let lastWheel = 0;
 
-    const magnetTo = (target: number) => {
-      const dist = Math.abs(target - window.scrollY);
-      gliding = true;
-      gsap.to(window, {
-        // 近的快、远的略慢，但全程短促
-        duration: Math.min(0.55, 0.25 + 0.4 * (dist / window.innerHeight)),
-        ease: EASE,
-        overwrite: true,
-        scrollTo: { y: target },
-        onComplete: () => (gliding = false),
-        onInterrupt: () => (gliding = false),
-      });
+    const kill = () => {
+      cancelAnimationFrame(glideFrame);
+      glideFrame = 0;
     };
 
-    /** 用户一动手（滚轮/触摸/键盘滚动），磁吸立即让位、控制权交还 */
-    const kill = () => {
-      gsap.killTweensOf(window);
-      gliding = false;
+    const magnetTo = (target: number) => {
+      kill();
+      const start = window.scrollY;
+      const distance = target - start;
+      if (Math.abs(distance) <= 1) return;
+      const duration = Math.min(550, 250 + 400 * Math.abs(distance) / window.innerHeight);
+      const started = performance.now();
+      const tick = (time: number) => {
+        const t = Math.min(1, Math.max(0, (time - started) / duration));
+        const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+        window.scrollTo({ top: start + distance * eased, behavior: "instant" });
+        glideFrame = t < 1 ? requestAnimationFrame(tick) : 0;
+      };
+      glideFrame = requestAnimationFrame(tick);
     };
 
     /** 当前视口是否正卡在超高 panel 内部（此时保持自由滚动，不磁吸） */
@@ -98,7 +96,7 @@ export function useDeckPaging() {
         settleTimer = window.setTimeout(settleOnce, SETTLE_MS - quiet);
         return;
       }
-      if (gliding || performance.now() - lastArrowKey <= 1200) return;
+      if (glideFrame || performance.now() - lastArrowKey <= 1200) return;
 
       const y = window.scrollY;
       const vh = window.innerHeight;
@@ -106,6 +104,7 @@ export function useDeckPaging() {
       if (insideTallPanel()) return;
 
       const pts = snapEls().map(snapY);
+      if (!pts.length) return;
       const nearest = pts.reduce((a, b) =>
         Math.abs(b - y) < Math.abs(a - y) ? b : a,
       );
@@ -142,7 +141,7 @@ export function useDeckPaging() {
     };
 
     const onScroll = () => {
-      if (gliding) return;
+      if (glideFrame) return;
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(settleOnce, SETTLE_MS);
     };
@@ -184,7 +183,7 @@ export function useDeckPaging() {
       window.removeEventListener("keydown", onKeydown);
       document.removeEventListener("click", onClick, true);
       window.clearTimeout(settleTimer);
-      gsap.killTweensOf(window);
+      kill();
     };
-  }, [motionOn]);
+  }, [motionOn, finePointer, enabled]);
 }

@@ -1,0 +1,6 @@
+---
+description: Maintain encrypted build inputs
+alwaysApply: true
+---
+
+按项目根目录的 [AGENTS.md](../../AGENTS.md) 维护加密资源；普通预览不能替代发布检查。

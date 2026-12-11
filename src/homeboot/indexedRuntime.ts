@@ -1,0 +1,165 @@
+// Read-only 9p export of the official Linux ARM64 portable distribution.
+// File metadata is small and shared eagerly. File bodies are fetched, checked
+// and inflated by the host only when the guest actually reads the data.
+import type {Fs,FsAttr,FsDirEntry} from 'unkernel'
+
+export type RuntimeBlob = {sha256:string; size:number; rawSize:number}
+export type IndexedReference = {version:1; index:RuntimeBlob}
+export type RuntimeBlobReader = (ref:RuntimeBlob, signal:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>
+type Item = ['d',number] | ['f',number,number,number] | ['l',number,string] | ['h',string]
+type Index = {version:1;chunkSize:number;total:number;interp:string;chunks:RuntimeBlob[];entries:Record<string,Item>}
+const MAX_INDEX=48*1024**2, MAX_CHUNK=4*1024**2
+const whole=(n:unknown,max:number):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max
+const validPath=(s:unknown):s is string=>typeof s==='string'&&s[0]==='/'&&!s.includes('\0')&&!s.includes('\\')&&
+  (s==='/'||s.slice(1).split('/').every(p=>p&&p!=='.'&&p!=='..'))
+function validBlob(b:RuntimeBlob,max:number){return b&&/^[0-9a-f]{64}$/.test(b.sha256)&&whole(b.rawSize,max)&&
+  b.rawSize>0&&whole(b.size,max+65536)&&b.size>0}
+const fsError=(code:string)=>Object.assign(new Error(code),{code})
+const bad=()=>new Error('Invalid indexed Pwndbg runtime.')
+
+async function verified(ref:RuntimeBlob, get:RuntimeBlobReader, signal:AbortSignal) {
+  signal.throwIfAborted()
+  const bytes=await get(ref,signal)
+  if(bytes.byteLength!==ref.size)throw Error('Pwndbg blob size mismatch.')
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
+  if(hash!==ref.sha256)throw Error('Pwndbg blob integrity check failed.')
+  signal.throwIfAborted()
+  return bytes
+}
+async function inflate(ref:RuntimeBlob,bytes:Uint8Array<ArrayBuffer>,signal:AbortSignal){
+  signal.throwIfAborted()
+  const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+  const raw=new Uint8Array(ref.rawSize)
+  let i=0
+  try {
+    for(;;){
+      signal.throwIfAborted()
+      const {done,value}=await reader.read()
+      if(done)break
+      if(value.byteLength>raw.length-i)throw bad()
+      raw.set(value,i);i+=value.byteLength
+    }
+    if(i!==raw.length)throw bad()
+    return raw
+  }catch(e){await reader.cancel(e).catch(()=>{});throw e}finally{reader.releaseLock()}
+}
+
+export async function openIndexedRuntime(ref:IndexedReference,get:RuntimeBlobReader,signal:AbortSignal,options:{cacheBytes?:number;compressedCacheBytes?:number}={}){
+  if(ref?.version!==1||!validBlob(ref.index,MAX_INDEX))throw bad()
+  const index:Index=JSON.parse(new TextDecoder().decode(await inflate(ref.index,await verified(ref.index,get,signal),signal)))
+  if(index?.version!==1||!whole(index.chunkSize,MAX_CHUNK)||index.chunkSize<1||!whole(index.total,2500_000_000)||index.total<1||
+    !Array.isArray(index.chunks)||index.chunks.length>16384||index.chunks.length!==Math.ceil(index.total/index.chunkSize)||
+    !index.chunks.every((b,i)=>validBlob(b,MAX_CHUNK)&&b.rawSize===Math.min(index.total-i*index.chunkSize,index.chunkSize))||
+    !index.entries||typeof index.entries!=='object'||Array.isArray(index.entries)||!validPath(index.interp)||!index.interp.startsWith('/opt/pwndbg/'))throw bad()
+  const maxBytes=options.cacheBytes??32*1024**2, maxPacked=options.compressedCacheBytes??48*1024**2
+  if(!whole(maxBytes,512*1024**2)||!whole(maxPacked,512*1024**2))throw bad()
+  const nodes=new Map<string,{item:Item;ino:number}>(), listing=new Map<string,FsDirEntry[]>()
+  for(const [path,item] of Object.entries(index.entries)){
+    if(nodes.size>=150000||!validPath(path)||!Array.isArray(item))throw bad()
+    if(item[0]==='h'){if(!validPath(item[1]))throw bad()}
+    else if(!whole(item[1],0o777)||
+      !(item[0]==='d'||item[0]==='f'&&whole(item[2],index.total)&&whole(item[3],index.total-item[2])||
+        item[0]==='l'&&typeof item[2]==='string'&&item[2].length>0&&!item[2].includes('\0')))throw bad()
+    nodes.set(path,{item,ino:nodes.size+1})
+    if(item[0]==='d')listing.set(path,[])
+  }
+  if(!listing.has('/')||!nodes.has('/bin/pwndbg')||!nodes.has(index.interp.slice('/opt/pwndbg'.length)))throw bad()
+  index.entries={} // The path map now owns the metadata. Release the duplicate JSON dictionary.
+  // Tar hard links name one inode, even when its other name occurs later.
+  for(const [path,n] of nodes){
+    if(n.item[0]!=='h')continue
+    let root=n;const seen=new Set<string>()
+    while(root.item[0]==='h'){
+      const target=root.item[1]
+      if(seen.has(target)||!nodes.has(target))throw bad()
+      seen.add(target);root=nodes.get(target)!
+    }
+    if(root.item[0]!=='f')throw bad()
+    nodes.set(path,root)
+  }
+  const typeOf=(i:Item):FsAttr['type']=>i[0]==='d'?'dir':i[0]==='l'?'symlink':'file'
+  for(const [path,{item,ino}] of nodes){
+    if(path==='/')continue
+    const slash=path.lastIndexOf('/'),parent=listing.get(path.slice(0,slash)||'/')
+    if(!parent)throw bad()
+    parent.push({name:path.slice(slash+1),type:typeOf(item),ino})
+  }
+  const stats={bytesLoaded:ref.index.size,chunksLoaded:0,cacheHits:0,cachedBytes:0,compressedCacheHits:0,compressedCachedBytes:0,inflations:0}
+  const cache=new Map<string,Uint8Array<ArrayBuffer>>(),packed=new Map<string,Uint8Array<ArrayBuffer>>(),pending=new Map<string,Promise<Uint8Array<ArrayBuffer>>>()
+  function touch(map:Map<string,Uint8Array<ArrayBuffer>>,key:string){
+    const hit=map.get(key);if(hit){map.delete(key);map.set(key,hit)}return hit
+  }
+  function remember(map:Map<string,Uint8Array<ArrayBuffer>>,key:string,data:Uint8Array<ArrayBuffer>,budget:number,field:'cachedBytes'|'compressedCachedBytes'){
+    if(data.length>budget)return
+    while(map.size&&stats[field]+data.length>budget){
+      const oldest=map.keys().next().value!
+      stats[field]-=map.get(oldest)!.length;map.delete(oldest)
+    }
+    map.set(key,data);stats[field]+=data.length
+  }
+  const lifetime=new AbortController()
+  const cancel=()=>close()
+  function close(){
+    lifetime.abort(signal.reason);signal.removeEventListener('abort',cancel)
+    cache.clear();packed.clear();pending.clear();stats.cachedBytes=stats.compressedCachedBytes=0
+  }
+  signal.addEventListener('abort',cancel,{once:true})
+  if(signal.aborted)cancel()
+  function chunk(i:number):Promise<Uint8Array<ArrayBuffer>>{
+    lifetime.signal.throwIfAborted()
+    const blob=index.chunks[i],key=blob.sha256
+    const hit=touch(cache,key)
+    if(hit){stats.cacheHits++;return Promise.resolve(hit)}
+    const ongoing=pending.get(key)
+    if(ongoing)return ongoing
+    const task=(async()=>{
+      // Shared libraries are often revisited after a long scan through Python.
+      // A bounded compressed tier saves a second fetch/Base64 decode + SHA,
+      // without keeping every raw memory page alive until GDB exits.
+      const cached=touch(packed,key), bytes=cached??await verified(blob,get,lifetime.signal)
+      const raw=await inflate(blob,bytes,lifetime.signal)
+      lifetime.signal.throwIfAborted()
+      stats.inflations++
+      if(cached)stats.compressedCacheHits++
+      else{
+        stats.chunksLoaded++;stats.bytesLoaded+=bytes.length
+        remember(packed,key,bytes,maxPacked,'compressedCachedBytes')
+      }
+      remember(cache,key,raw,maxBytes,'cachedBytes')
+      return raw
+    })().finally(()=>pending.delete(key))
+    pending.set(key,task);return task
+  }
+  function node(path:string){const n=nodes.get(path);if(!n)throw fsError('ENOENT');return n}
+  const runtimeFs:Fs={
+    getattr(path){const {item,ino}=node(path);return {type:typeOf(item),ino,mode:item[1] as number,
+      size:item[0]==='f'?item[3]:item[0]==='l'?new TextEncoder().encode(item[2]).length:0,version:1,uid:0,gid:0}},
+    readdir(path){node(path);const d=listing.get(path);if(!d)throw fsError('ENOTDIR');return d},
+    readlink(path){const {item}=node(path);if(item[0]!=='l')throw fsError('EINVAL');return item[2]},
+    open(path,flags){
+      const {item}=node(path)
+      if(flags.write||flags.truncate||flags.append)throw fsError('EROFS')
+      if(item[0]!=='f')throw fsError(item[0]==='d'?'EISDIR':'EINVAL')
+      const [, ,offset,size]=item
+      return {async read(at,length){
+        lifetime.signal.throwIfAborted()
+        if(!Number.isSafeInteger(at)||at<0||!Number.isSafeInteger(length)||length<0)throw fsError('EINVAL')
+        const n=Math.min(length,Math.max(0,size-at))
+        if(!n)return new Uint8Array(0)
+        const pos=offset+at
+        let i=Math.floor(pos/index.chunkSize)
+        const start=pos%index.chunkSize,first=await chunk(i)
+        if(n<=first.length-start)return first.subarray(start,start+n)
+        const out=new Uint8Array(n);let written=first.length-start
+        out.set(first.subarray(start))
+        while(written<n){
+          const next=await chunk(++i),part=next.subarray(0,Math.min(next.length,n-written))
+          out.set(part,written);written+=part.length
+        }
+        return out
+      }}
+    },
+    close,
+  }
+  return {variant:'indexed' as const,indexSha256:ref.index.sha256,runtimeFs,interp:index.interp,launcher:'/opt/pwndbg/bin/pwndbg',stats}
+}

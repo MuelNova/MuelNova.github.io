@@ -1,0 +1,40 @@
+/* A small phone keeps the bottom sheet. Moving a desktop window never changes
+   page overflow, document scroll, the terminal selection, or the guest. */
+.gd-move-grip,.gd-reset-window,.gd-size-grip {display:none}
+@media (min-width:741px) {
+  .site-debug-dock[data-window-custom]:not(:has(#site-debug-panel:not([hidden]) .gdb-dock[data-fullscreen])),
+  .gdb-dock[data-window-custom]:not([data-fullscreen]) {
+    position:fixed;left:var(--gd-left);top:var(--gd-top);right:auto;bottom:auto;
+    width:var(--gd-width);max-width:none;margin:0;
+  }
+  .site-debug-dock[data-window-custom]:has(#site-debug-panel:not([hidden]) .gdb-dock:not([data-fullscreen])),
+  .gdb-dock[data-window-custom]:not([data-fullscreen]) {height:var(--gd-height);max-height:none}
+  .site-debug-dock[data-window-custom] #site-debug-panel:not([hidden]):has(.gdb-dock:not([data-fullscreen])) {
+    flex:1;min-height:0;max-height:none;overflow:hidden;
+  }
+  .site-debug-dock[data-window-custom] #site-debug-panel>.gdb-dock:not([data-fullscreen]),
+  .gdb-dock[data-window-custom]:not([data-fullscreen]) {
+    display:flex;flex-flow:column;box-sizing:border-box;
+  }
+  .site-debug-dock[data-window-custom] #site-debug-panel>.gdb-dock:not([data-fullscreen]) {width:100%;height:100%}
+  [data-window-custom] .gdb-dock:not([data-fullscreen]) .gd-workspace,
+  .gdb-dock[data-window-custom] .gd-workspace {flex:1;min-height:0;height:auto}
+  [data-window-custom] .gd-startup {min-height:0;overflow:auto}
+  .gdb-dock:not([data-fullscreen]) .gd-header {cursor:grab;touch-action:none;user-select:none;flex-wrap:wrap;}
+  .gdb-dock:not([data-fullscreen]) .gd-header:active {cursor:grabbing;}
+  .gdb-dock .gd-move-grip {display:inline-grid;place-items:center;flex:none;color:var(--gd-sub);cursor:grab;width:1.35rem;height:1.7rem;margin-inline-end:-.35rem;font:1.2rem/1 system-ui}
+  [data-window-custom] .gd-reset-window {display:inline-grid;place-items:center;width:1.45rem;height:1.7rem;color:var(--gd-sub);font-size:1.12rem;}
+  .gdb-dock .gd-move-grip:active {cursor:grabbing;}
+  .gdb-dock .gd-size-grip {display:block;position:absolute!important;z-index:6;touch-action:none;margin:0;padding:0;border:0;}
+  .gd-size-grip[data-edge=n],.gd-size-grip[data-edge=s] {inset-inline:9px;height:4px;cursor:ns-resize}
+  .gd-size-grip[data-edge=w],.gd-size-grip[data-edge=e] {inset-block:9px;width:4px;cursor:ew-resize}
+  .gd-size-grip[data-edge=n] {top:0}.gd-size-grip[data-edge=s] {bottom:0}
+  .gd-size-grip[data-edge=w] {left:0}.gd-size-grip[data-edge=e] {right:0}
+  .gd-size-grip:is([data-edge=nw],[data-edge=ne],[data-edge=sw],[data-edge=se]) {width:10px;height:10px;}
+  .gd-size-grip[data-edge=nw] {left:0;top:0;cursor:nwse-resize}
+  .gd-size-grip[data-edge=ne] {right:0;top:0;cursor:nesw-resize}
+  .gd-size-grip[data-edge=sw] {left:0;bottom:0;cursor:nesw-resize}
+  .gdb-dock .gd-size-grip[data-edge=se] {right:0;bottom:0;width:15px;height:15px;cursor:nwse-resize;clip-path:polygon(100% 0,100% 100%,0 100%);background:repeating-linear-gradient(-45deg,transparent 0 2px,#8a8199 3px 4px,transparent 4px 6px)}
+  .gd-size-grip[data-edge=se]:focus-visible {clip-path:none;outline:2px solid var(--gd-cursor);outline-offset:-2px}
+  .gdb-dock[data-layout=drawer]:not([data-fullscreen]) .gd-controls:not(:empty) {order:1;margin:0;flex-basis:100%}
+}

@@ -1,0 +1,58 @@
+/* Retain the browsable document and its anchor positions throughout debugging. */
+[data-debugging] {padding-bottom:clamp(9rem,45svh,27rem);}
+[data-debugging][data-dock-mini] {padding-bottom:3.5rem;}
+[data-debugging] :is(main,footer,nav) *,#sky[data-held] .star-layer * {animation:none!important;transition:none!important;}
+[data-debugging] main .reveal {opacity:1!important;transform:none!important;filter:none!important;}
+[data-debugging] main .term-out-line {opacity:1!important;}
+#sky .hero-copy h1 {overflow-wrap:anywhere;max-width:100%;}
+[data-debugging] .constel-seg {stroke-dashoffset:0;}
+[data-debugging] .constel-star {opacity:1;}
+html:has([data-debugging]) {scroll-snap-type:none!important;scroll-behavior:auto;}
+.site-debug-dock {position:fixed;right:max(.6rem,env(safe-area-inset-right));bottom:max(.4rem,env(safe-area-inset-bottom));z-index:88;display:flex;flex-flow:column;align-items:flex-end;width:min(64rem,calc(100% - 1.2rem));pointer-events:none;}
+.site-debug-toggle {pointer-events:auto;padding:.3rem .7rem;border:1px solid #625a72;border-radius:.45rem;background:#181623;color:#c4fae4;font:600 .72rem/1.4 ui-monospace,monospace;}
+.site-debug-toggle span {margin-left:.7rem;color:#c6c3d3;font-weight:400;}
+#site-debug-panel {width:100%;pointer-events:auto;max-height:min(48svh,30rem);overflow:auto;overscroll-behavior:contain;background:#10101a;border-radius:.6rem;}
+#site-debug-panel[hidden] {display:none;}
+#site-debug-panel .gdb-dock {margin:0;}
+@media (max-width:640px){
+  .site-debug-dock {right:.25rem;width:calc(100% - .5rem);}
+  #site-debug-panel {max-height:43svh;}
+}
+.sky-debug-commands {position:absolute;z-index:36;right:clamp(1rem,4vw,4rem);bottom:max(1.5rem,env(safe-area-inset-bottom));font:500 .8rem/1.5 var(--font-mono,monospace);}
+.site-process-status {display:block;color:var(--t1);text-align:right;text-shadow:0 1px 4px #08070c;}
+.sky-debug-commands>div {display:flex;gap:.35rem;margin-top:.2rem;}
+.sky-debug-commands button {position:static;transform:none;white-space:nowrap;padding:.43rem .78rem;border:1px solid #74818f;border-radius:2rem;background:#151323ed;color:#dcf9ff;font:inherit;}
+.sky-debug-commands button:is(:hover,:focus-visible){border-color:var(--cyan);color:white;}
+@media(max-width:620px){
+  .sky-debug-commands {right:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(50%);}
+  #sky .sky-scroll-hint {width:min(90%,26rem);bottom:calc(max(1rem,env(safe-area-inset-bottom)) + 3.2rem);}
+  .site-process-status {text-align:center;}
+}
+.site-debug-dock[hidden] {display:none;}
+.site-console-controls {display:flex;align-items:center;gap:.35rem;}
+.site-console-full {display:none;}
+.site-debug-dock[data-title-tight]:not([data-window-custom]):not(:has(#site-debug-panel[hidden],.gdb-dock[data-fullscreen])) .site-console-full {display:block;}
+.site-console-close {pointer-events:auto;padding:.13rem .58rem;border:1px solid #625a72;border-radius:.45rem;background:#181623;color:#d1cfd8;font:500 1rem/1.3 ui-monospace,monospace;}
+.site-debug-toggle:focus-visible,.site-console-close:focus-visible {outline:2px solid #a9f6da;}
+.site-launch-area {position:absolute;left:0;right:0;top:0;height:100svh;pointer-events:none;z-index:45;}
+.site-launch-area .sky-lab-link {pointer-events:auto;}
+
+/* Sections can arrive after the original scroll observers were registered. */
+[data-guest-site][data-paint-stages] .reveal {opacity:1;transform:none;filter:none;}
+
+/* The initial bottom dock yields space to the unmoved title. User-sized
+   windows and full screen retain their own geometry. */
+.site-debug-dock:not([data-window-custom]) #site-debug-panel:not(:has(.gdb-dock[data-fullscreen])) {
+  --panel-limit:min(var(--dock-default-height,48svh),30rem,max(0px,calc(var(--site-title-room,100svh) - max(.4rem,env(safe-area-inset-bottom)) - .8rem)));
+  max-height:var(--panel-limit);
+}
+.site-debug-dock:not([data-window-custom]) #site-debug-panel>.gdb-dock:not([data-fullscreen]) {
+  /* When a wrapped title leaves very little room, the outer panel scrolls
+     this terminal so its header and command input remain reachable. */
+  display:flex;flex-direction:column;max-height:max(8rem,var(--panel-limit));
+}
+.site-debug-dock:not([data-window-custom]) #site-debug-panel>.gdb-dock:not([data-fullscreen])>.gd-header {flex-shrink:0;}
+.site-debug-dock:not([data-window-custom]) #site-debug-panel>.gdb-dock:not([data-fullscreen])>.gd-startup {min-height:0;overflow:auto;}
+@media(max-width:640px) {
+  .site-debug-dock:not([data-window-custom]) #site-debug-panel:not(:has(.gdb-dock[data-fullscreen])) {--dock-default-height:43svh;}
+}

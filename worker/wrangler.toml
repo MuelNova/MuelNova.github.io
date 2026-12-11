@@ -7,5 +7,5 @@ compatibility_date = "2025-11-01"
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-# 关键：让 Worker 先跑，由它决定返回简历还是静态站（默认是静态资源优先，/ 永远不会进 Worker）
-run_worker_first = true
+# Only the homepage and CV aliases need content negotiation or redirects.
+run_worker_first = ["/", "/cv", "/cv/*", "/cv.txt", "/cv.txt/*", "/cv.md", "/cv.md/*", "/pdf", "/pdf/*"]

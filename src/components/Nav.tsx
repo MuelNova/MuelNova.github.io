@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { nav, profile } from "@/data/content";
+import {useSiteContent} from "@/homeboot/useSiteContent";
+import {safeProjectUrl} from "@/homeboot/siteFrame";
+import { nav as baseNav, profile as baseProfile } from "@/data/content";
 import { useMotion } from "@/hooks/useMotion";
 
-const NAV_IDS = nav.map((n) => n.id);
+const NAV_IDS = baseNav.map((n) => n.id);
 /** 标签里手写的 ✦ 由星标组件接管，避免重复 */
 const clean = (label: string) => label.replace(/^✦\s*/, "");
 
@@ -57,6 +59,8 @@ function StarMark({ active }: { active?: boolean }) {
 }
 
 export default function Nav() {
+  const page=useSiteContent(),nav=baseNav.map((n,i)=>({...n,label:page?.navLabels?.[i]??n.label}));
+  const github=safeProjectUrl((page?.profile??baseProfile).github);
   const { motionOn, toggle } = useMotion();
   const [open, setOpen] = useState(false);
   const active = useScrollSpy();
@@ -127,7 +131,7 @@ export default function Nav() {
     <header className="fixed inset-x-0 top-0 z-50">
       <nav
         ref={shellRef}
-        aria-label="主导航"
+        aria-label="Main navigation"
         className={
           overSky
             ? "nav-shell nav-over-sky mx-3 flex items-center justify-between gap-3 rounded-full border px-4 sm:mx-5"
@@ -175,7 +179,7 @@ export default function Nav() {
           <button
             onClick={toggle}
             aria-pressed={motionOn}
-            title={motionOn ? "关闭动效" : "开启动效"}
+            title={motionOn ? "Turn motion off" : "Turn motion on"}
             className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-xs transition hover:bg-white/5"
             style={{ borderColor: overSky ? "transparent" : "var(--line)", color: "var(--muted)" }}
           >
@@ -186,10 +190,10 @@ export default function Nav() {
               <span aria-hidden="true" className="text-[10px] leading-none">{motionOn ? "✦" : "✧"}</span>
             </span>
             {motionOn ? "motion" : "still"}
-            <span className="sr-only">切换动效</span>
+            <span className="sr-only">Toggle motion</span>
           </button>
           <a
-            href={profile.github}
+            data-profile-link="github" href={github}
             target="_blank"
             rel="noreferrer"
             className="hidden rounded-full px-3 py-1.5 font-mono text-xs transition hover:bg-white/5 sm:block"
@@ -204,7 +208,7 @@ export default function Nav() {
             aria-controls="mobile-nav"
             onClick={() => setOpen((v) => !v)}
           >
-            <span className="sr-only">打开菜单</span>
+            <span className="sr-only">Open menu</span>
             <span aria-hidden="true">{open ? "✕" : "☰"}</span>
           </button>
         </div>
@@ -212,13 +216,13 @@ export default function Nav() {
 
       {/* 移动端全屏星空菜单：项随星标错峰弹入 */}
       {open && (
-        <div id="mobile-nav" role="dialog" aria-modal="true" aria-label="导航菜单" className="fixed inset-0 z-[60] flex flex-col md:hidden" style={{ background: "linear-gradient(180deg, #150c26 0%, var(--bg) 70%)" }}>
+        <div id="mobile-nav" role="dialog" aria-modal="true" aria-label="Navigation menu" className="fixed inset-0 z-[60] flex flex-col md:hidden" style={{ background: "linear-gradient(180deg, #150c26 0%, var(--bg) 70%)" }}>
           <div aria-hidden="true" className="texture-dots pointer-events-none absolute inset-0 opacity-40" />
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full" style={{ background: "radial-gradient(circle, rgba(255,230,180,.28), transparent 70%)" }} />
           <button
             className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full border text-base backdrop-blur-sm"
             style={{ color: "var(--ink)", borderColor: "var(--line)", background: "rgba(11,7,19,.55)" }}
-            aria-label="关闭菜单"
+            aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
             ✕
@@ -239,7 +243,7 @@ export default function Nav() {
               </li>
             ))}
             <li style={{ animation: `pop-in .6s var(--ease-pop) both ${0.08 + nav.length * 0.05}s` }}>
-              <a href={profile.github} target="_blank" rel="noreferrer" className="font-mono text-sm" style={{ color: "var(--cyan)" }}>
+              <a data-profile-link="github" href={github} target="_blank" rel="noreferrer" className="font-mono text-sm" style={{ color: "var(--cyan)" }}>
                 github ↗
               </a>
             </li>
