@@ -1,0 +1,59 @@
+#about { container-type: inline-size; }
+
+.about-profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2rem, 7cqi, 4.5rem);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.about-prose {
+  max-width: 62ch;
+  color: var(--t2);
+  font-family: var(--font-prose);
+}
+.about-prose p {
+  font-size: clamp(1rem, 1.95cqi, 1.1rem);
+  line-height: 1.68;
+  text-wrap: pretty;
+}
+.about-prose p + p { margin-top: 1.25rem; }
+.about-prose p:first-child {
+  color: var(--t1);
+  font-size: clamp(1.25rem, 2.72cqi, 1.55rem);
+  font-weight: 570;
+  line-height: 1.5;
+  letter-spacing: -.012em;
+}
+.about-facts {
+  position: relative;
+  border-bottom: 1px solid var(--hairline);
+}
+.about-facts .sparkle {
+  position: absolute;
+  top: -.45rem;
+  right: .75rem;
+  width: .9rem;
+  height: .9rem;
+  background: var(--sig);
+}
+.about-facts > div {
+  padding: .92rem 0 1rem;
+  border-top: 1px solid var(--hairline);
+}
+.about-facts dt {
+  color: var(--sig);
+  font: 500 .7rem/1.5 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .13em;
+}
+.about-facts dd {
+  margin-top: .35rem;
+  color: var(--t1);
+  font: 530 .95rem/1.5 var(--font-prose);
+  text-wrap: pretty;
+}
+@container (min-width: 41rem) {
+  .about-profile { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+  .about-facts { margin-top: .5rem; }
+}

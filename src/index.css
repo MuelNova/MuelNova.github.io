@@ -53,9 +53,12 @@
   /* 浮动 Nav 占用的高度：section 用它补偿，内容才能居中在 Nav 以下的可视区 */
   --nav-h: 5.5rem;
 
+  --font-display: "Iowan Old Style", Baskerville, Georgia, serif;
+  --display-ink: #f5f0e7;
   --font-body:
     "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Microsoft YaHei",
     sans-serif;
+  --font-prose: "Quicksand Variable", ui-rounded, var(--font-body);
   /* JetBrains Mono 不含方块元素（█ ▄ ▀），逐字回退到 Menlo/DejaVu 才能画出实心 ASCII art */
   --font-mono:
     "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
@@ -272,47 +275,11 @@ html[data-motion="on"] .anim-glow {
   animation: glow-drift 12s ease-in-out infinite;
 }
 
-/* ---------- 粘滞滚动（deck 模式）：星空首屏 + 每个面板吸附成「一页一页」 ---------- */
+/* Console launcher sits outside the editable site. */
 .sky-lab-link {
-  position: absolute;
-  z-index: 35;
-  right: clamp(1rem, 4vw, 4rem);
-  bottom: max(1.5rem, env(safe-area-inset-bottom));
   display: inline-flex;
   align-items: center;
   gap: .55rem;
-  padding: .55rem .85rem;
-  border: 1px solid rgba(152, 231, 244, .32);
-  border-radius: 2rem;
-  background: rgba(18, 16, 37, .84);
-  color: #dcf9ff;
-  font: 500 .8rem var(--font-mono, monospace);
-}
-.sky-lab-link:hover, .sky-lab-link:focus-visible { border-color: var(--cyan); color: white; }
-@media (max-width: 620px) {
-  .sky-lab-link { bottom: 5rem; right: 50%; transform: translateX(50%); white-space: nowrap; }
-}
-html:has(.kl-page):not([data-paging]) { scroll-snap-type: none; }
-/* 吸附常驻（与 motion 无关），JS 磁吸接管时（html[data-paging]）才关闭原生 snap：
-   · motion=on 且桌面端：useDeckPaging 磁吸（滑动跟手，停稳后短补间）
-   · motion=on 触屏端：原生 mandatory snap（平滑收尾）
-   · still（motion=off）：原生 mandatory snap，但 scroll-behavior=auto → 瞬时吸附、无动画
-   吸附点与视口上沿对齐，Nav 高度由 section 内边距补偿（--nav-h）；
-   高于一屏的 section 内部可自由滚动，页脚自然停靠 */
-html:not([data-paging]) {
-  scroll-snap-type: y mandatory;
-}
-html[data-paging] {
-  scroll-behavior: auto;
-}
-#sky,
-.deck-panel {
-  scroll-snap-align: start;
-  scroll-snap-stop: always; /* 快速滑也只翻一页 */
-}
-footer {
-  scroll-snap-align: end;
-  scroll-snap-stop: normal;
 }
 
 /* ============================================================
@@ -752,6 +719,7 @@ html[data-motion="off"] *,
 html[data-motion="off"] *::before,
 html[data-motion="off"] *::after {
   animation-duration: 0.001s !important;
+  animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.001s !important;
 }
@@ -841,72 +809,8 @@ html[data-motion="on"] .dust-near { translate: 0 var(--dust-near-y, 0%); }
     transform: translateX(6%);
   }
 }
-html[data-motion="on"] .anim-star-drift {
-  animation: star-drift 7s ease-in-out infinite;
-}
 html[data-motion="on"] .anim-cloud {
   animation: cloud-drift 18s ease-in-out infinite;
-}
-
-/* 星星气泡卡：默认收起，激活时 Q 弹展开 */
-.star-card {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.4) translateY(8px);
-  transition:
-    transform 0.4s var(--ease-pop),
-    opacity 0.25s ease;
-  z-index: 40;
-}
-.star-card[data-open="true"] {
-  opacity: 1;
-  pointer-events: auto;
-  transform: scale(1) translateY(0);
-}
-html[data-motion="off"] .star-card {
-  transition: none;
-}
-
-/* 移动端气泡卡：屏幕居中浮层 + 半透明背板 */
-.star-card-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(var(--bg-rgb), 0.45);
-  backdrop-filter: blur(2px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-  z-index: 65;
-}
-.star-card-backdrop[data-open="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-.star-card-mobile {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -50%) scale(0.6);
-  transition:
-    transform 0.4s var(--ease-pop),
-    opacity 0.25s ease;
-  z-index: 70;
-}
-.star-card-mobile[data-open="true"] {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate(-50%, -50%) scale(1);
-}
-@starting-style {
-  .star-card[data-open="true"] { opacity: 0; transform: scale(.4) translateY(8px); }
-  .star-card-mobile[data-open="true"] { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
-  .star-card-backdrop[data-open="true"] { opacity: 0; }
-}
-html[data-motion="off"] .star-card-mobile {
-  transition: none;
 }
 
 /* 星座连线：虚线缓缓流动 */
@@ -939,71 +843,55 @@ html[data-motion="on"] .constellation-line {
   border-radius: 9999px;
 }
 
-/* 四时天空：四层天幕常驻，只有当前时辰的那层 opacity=1，交叉淡化换天 */
+/* 四时天空：换天时淡出上一层，过渡结束即移除。 */
 .sky-phase {
   transition: opacity 2.8s ease;
 }
 
-/* ============================================================
-   流星：大部分时间藏在屏外，每个周期只掠过一小段
-   ============================================================ */
+/* 亮端在右。用同一段位移算朝向，横竖屏切换时尾迹也始终沿着来路。 */
 @keyframes shooting-star-a {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) rotate(-26deg);
-  }
-  0.8% {
-    opacity: 0.95;
-  }
-  5.5% {
-    opacity: 0.95;
-  }
-  7.5% {
-    opacity: 0;
-    transform: translate3d(-52vw, 24vh, 0) rotate(-26deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-52vw, 24vh, 0) rotate(-26deg);
-  }
+  0% { opacity: 0; translate: 0 0; }
+  .8%, 5.5% { opacity: .95; }
+  7.5%, 100% { opacity: 0; translate: var(--flight-x) var(--flight-y); }
 }
 @keyframes shooting-star-b {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) rotate(-18deg);
-  }
-  0.6% {
-    opacity: 0.8;
-  }
-  4% {
-    opacity: 0.8;
-  }
-  5.5% {
-    opacity: 0;
-    transform: translate3d(38vw, 14vh, 0) rotate(-18deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(38vw, 14vh, 0) rotate(-18deg);
-  }
+  0% { opacity: 0; translate: 0 0; }
+  .6%, 4% { opacity: .8; }
+  5.5%, 100% { opacity: 0; translate: var(--flight-x) var(--flight-y); }
 }
 .shooting-star {
   position: absolute;
+  transform-origin: right center;
+  rotate: atan2(var(--flight-y), var(--flight-x));
   height: 2px;
   border-radius: 9999px;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0),
-    rgba(255, 244, 252, 0.9)
-  );
-  filter: drop-shadow(0 0 6px rgba(255, 230, 250, 0.8));
+  background: linear-gradient(90deg, transparent, #e1ceff50 55%, #fff4fc);
   opacity: 0;
   pointer-events: none;
 }
+.shooting-star::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff8ef;
+  box-shadow: 0 0 7px 1px #ffd7f5;
+}
 html[data-motion="on"] .shooting-star-a {
+  --flight-x: -52vw;
+  --flight-y: 24svh;
+  right: 0;
+  width: min(150px, 25vw);
   animation: shooting-star-a 19s linear 7s infinite;
 }
 html[data-motion="on"] .shooting-star-b {
+  --flight-x: 38vw;
+  --flight-y: 14svh;
+  right: 100%;
+  width: min(110px, 19vw);
   animation: shooting-star-b 31s linear 16s infinite;
 }
 html[data-motion="off"] .shooting-star {

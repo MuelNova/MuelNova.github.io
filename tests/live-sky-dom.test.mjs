@@ -17,7 +17,7 @@ try{({JSDOM}=require(process.env.ZM_JSDOM_PATH||'jsdom'))}
 catch(e){if(e.code!=='MODULE_NOT_FOUND'||process.env.ZM_JSDOM_PATH)throw e}
 
 test('resident ELF data renders on the real homepage; debugger -S uses its entry PC and real source symbols', {skip:!JSDOM},async()=>{
-  const [elf,src,{w,q,until,start,close}]=await Promise.all([
+  const [elf,src,{w,q,until,startLive,close}]=await Promise.all([
     readFile(new URL('../public/lab/zm.md',import.meta.url)),readFile(new URL('../public/lab/zm.c',import.meta.url),'utf8'),prepareHomeDom(JSDOM)])
   const sym=symbols(elf),page=sym.get('page'),entry=elf.readBigUInt64LE(24)
   assert.equal(page.size,SITE_FRAME_BYTES);assert.equal(sym.get('_start').address,entry)
@@ -49,7 +49,7 @@ test('resident ELF data renders on the real homepage; debugger -S uses its entry
     return {close(){},async detach(){},restart}
   }
   try{
-    start();await until(()=>q('[data-site-source="frame"]')?.dataset.sitePid==='101')
+    await startLive();await until(()=>q('[data-site-source="frame"]')?.dataset.sitePid==='101')
     assert.equal(q('#sky h1').getAttribute('aria-label'),initial.title);assert.equal(q('[data-project-index="11"] .doc-name').textContent,initial.projects[11].name)
     q('[aria-label="Open Console · zm.md"]').click()
     const attach=()=>q('.gd-sidebar [aria-label="debugger"]'),sh=()=>q('[aria-label="Shell command"]')

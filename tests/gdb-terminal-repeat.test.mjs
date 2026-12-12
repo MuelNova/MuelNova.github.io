@@ -7,10 +7,11 @@ const require=createRequire(import.meta.url)
 let JSDOM
 try{({JSDOM}=require(process.env.ZM_JSDOM_PATH||'jsdom'))}catch(e){if(process.env.ZM_JSDOM_PATH||e.code!=='MODULE_NOT_FOUND')throw e}
 
-test('empty Enter repeats only stepping and unambiguous read-only commands',()=>{
-  for(const s of ['si','s','ni','n','step','nexti','info registers pc','context regs','p/x $pc','p page.projects[0].name'])
+test('empty Enter repeats execution and inspection, not writes or breakpoint changes',()=>{
+  for(const s of ['si','s','ni','n','step','nexti','info registers pc','context regs','p/x $pc','p page.projects[0].name',
+    'si 3','c','continue','finish','list','i r','x/4i $pc','telescope &page 2','ptype page','p/d page.stars'])
     assert.ok(repeatableGdbCommand(s),s)
-  for(const s of ['','c','continue','set var page.stars = 7','break draw_title','p draw_title()','p (page.stars = 3)','si 300','! touch foo','pwndbg'])
+  for(const s of ['','set var page.stars = 7','break draw_title','p draw_title()','p (page.stars = 3)','delete 1','! touch foo','pwndbg'])
     assert.ok(!repeatableGdbCommand(s),s)
 })
 
@@ -33,8 +34,11 @@ test('terminal click, temporary disabled/unmounted prompt and explicit empty Ent
   const sent=[],sh=[],outside=q('#outside'),gate=()=>{let done;const promise=new Promise(r=>{done=r});return {done,promise}}
   let action
   const base={...emptyGdbState(),status:'stopped',inferiorPid:'17',busy:false,log:['source line'],pluginStatus:'ready',prompt:'pwndbg> ',command:async line=>{sent.push(line);if(action)await action.promise},
+    complete:async prefix=>prefix==='p page.st'?['p page.stars']:[],
     pause:async()=>{},resume:async()=>{},restart:async()=>{},close(){w.show({shell})},inspect:async()=>{},toggleBreak:async()=>{},writePage:async()=>{}}
-  const shell={status:'ready',log:['shell'],error:'',run:async s=>{sh.push(s)},interrupt(){},restart(){}}
+  const shell={status:'ready',log:['shell'],error:'',run:async s=>{sh.push(s)},interrupt(){},restart(){},
+    complete:async()=>['cat zm.c','cat zm.md']}
+  const tab=(shiftKey=false)=>field().dispatchEvent(new w.KeyboardEvent('keydown',{key:'Tab',shiftKey,bubbles:true,cancelable:true}))
   const desk=(extra={})=>w.show({desk:{...base,...extra}}),tick=()=>new Promise(r=>setTimeout(r,10))
   try{
     desk();await until(()=>field());outside.focus()
@@ -60,9 +64,21 @@ test('terminal click, temporary disabled/unmounted prompt and explicit empty Ent
     desk({inferiorPid:'18'});await until(()=>button().disabled);field().form.requestSubmit()
     assert.equal(sent.length,3,'a fresh inferior cannot inherit empty Enter')
     desk();await tick();await type('continue');enter();await tick();field().form.requestSubmit()
-    assert.equal(sent.at(-1),'continue');assert.equal(sent.length,4,'continue is never replayed')
+    assert.deepEqual(sent.slice(3),['continue','continue'])
+    await tick();field().focus();await type('p page.st + 1')
+    field().setSelectionRange(9,9)
+    assert.equal(tab(),false)
+    await until(()=>field().value==='p page.stars + 1')
+    assert.equal(field().selectionStart,12)
+    assert.equal(sent.length,5,'completing a field must not execute it')
+    await type('set var page.stars = 3');enter();await tick()
+    assert.ok(button().disabled,'writes clear the repeat command')
     w.show({shell});await until(()=>field()?.getAttribute('aria-label')==='Shell command')
-    field().focus();await type('pwd');enter();await tick();field().form.requestSubmit()
+    field().focus();await type('cat z');assert.equal(tab(true),true);assert.equal(tab(),false)
+    await until(()=>field().value==='cat zm.')
+    tab();await until(()=>field().value==='cat zm.c')
+    tab();await until(()=>field().value==='cat zm.md')
+    await type('pwd');enter();await tick();field().form.requestSubmit()
     assert.deepEqual(sh,['pwd'],'idle shell never replays a previous line')
     w.show({shell:{...shell,status:'busy'}});await until(()=>field()?.placeholder.startsWith('Send input'))
     enter();await tick();assert.deepEqual(sh,['pwd',''],'a foreground process still receives a genuine blank input')

@@ -6,8 +6,31 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { renderMarkdown, renderText } from "../scripts/render-cv.mjs";
+import { syncCv } from "../scripts/sync-content.mjs";
 
 const root = new URL("../", import.meta.url);
+
+test("CV sync builds from an empty directory and refreshes only generated PDFs", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "zm-cv-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pdf = path.join(dir, "cv.pdf");
+  await syncCv(dir);
+  assert.equal(await readFile(path.join(dir, "cv.txt"), "utf8"), renderText());
+  assert.equal(await readFile(path.join(dir, "cv.md"), "utf8"), renderMarkdown());
+  const original = await readFile(pdf, "latin1");
+  assert.ok(original.startsWith("%PDF-"));
+  assert.match(original, /% zm.md\/cv-v1 [a-f0-9]{64} [a-f0-9]{64}\n%%EOF\n$/);
+  const stale = original.replace(/(% zm.md\/cv-v1 )[a-f0-9]{64}/, "$1" + "0".repeat(64));
+  assert.notEqual(stale, original);
+  await writeFile(pdf, stale, "latin1");
+  await syncCv(dir);
+  assert.equal(await readFile(pdf, "latin1"), original);
+  for (const custom of ["%PDF-1.7\ncustom\n%%EOF\n", stale.replace("%PDF-", "%PDF-EDIT")]) {
+    await writeFile(pdf, custom, "latin1");
+    await syncCv(dir);
+    assert.equal(await readFile(pdf, "latin1"), custom);
+  }
+});
 
 test("published curl and Markdown assets match the shared profile", async () => {
   const [txt, md] = await Promise.all(["cv.txt", "cv.md"].map(name => readFile(new URL("public/" + name, root), "utf8")));

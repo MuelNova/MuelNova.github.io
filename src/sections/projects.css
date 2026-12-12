@@ -1,0 +1,195 @@
+#projects { container-type: inline-size; }
+
+.project-catalogue { overflow-wrap: anywhere; }
+.project-preview { display: none; }
+
+.project-print {
+  width: 100%;
+  max-width: 23rem;
+  margin-inline: auto;
+  background:
+    radial-gradient(ellipse 42% 21% at 54% 72%, #9b487039, transparent),
+    radial-gradient(ellipse 50% 48% at 46% 48%, #59459369, transparent);
+}
+
+.project-mark {
+  grid-area: number;
+  align-self: start;
+  width: 1.4rem;
+  color: #bcaade;
+}
+
+.project-group + .project-group {
+  margin-block-start: clamp(2.5rem, 6cqi, 4rem);
+}
+
+.project-group-title {
+  margin: 0 0 1rem;
+  color: var(--t2);
+  font: 500 .75rem/1.5 var(--font-mono);
+  letter-spacing: .15em;
+}
+
+.project-index {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.project-index > li {
+  min-width: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.project-link {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) 1rem;
+  grid-template-areas:
+    "number name arrow"
+    ". summary summary"
+    ". meta meta";
+  align-items: baseline;
+  gap: .4rem clamp(.6rem, 3cqi, 1.1rem);
+  padding-block: 1.15rem;
+  scroll-margin-top: calc(var(--nav-h) + .75rem);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.project-link .project-folio { display: none; }
+.project-folio {
+  grid-area: number;
+  color: var(--t3);
+  font: 400 .74rem/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-name {
+  grid-area: name;
+  font: 600 1rem/1.4 var(--font-mono);
+  letter-spacing: -.03em;
+}
+
+.project-summary {
+  grid-area: summary;
+  color: var(--t2);
+  font: 500 1rem/1.5 var(--font-prose);
+  text-wrap: pretty;
+}
+
+.project-meta {
+  grid-area: meta;
+  color: var(--t3);
+  font: 400 .75rem/1.55 var(--font-mono);
+}
+
+.project-stars {
+  display: inline-block;
+  margin-inline-start: .75rem;
+  color: var(--star-y);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-arrow {
+  grid-area: arrow;
+  color: var(--t3);
+  font: 500 1rem/1 var(--font-mono);
+}
+
+.project-lead .project-print {
+  grid-area: art;
+  margin-bottom: .75rem;
+}
+.project-lead {
+  grid-template-areas:
+    "art art art"
+    "name name arrow"
+    "summary summary summary"
+    "meta meta meta";
+  padding-block: 1rem 1.75rem;
+}
+.project-lead .project-name, .project-caption {
+  display: block;
+  color: var(--display-ink);
+  font: 630 clamp(1.85rem, 4cqi, 2.35rem)/1.16 var(--font-prose);
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+
+.project-link[href]:is(:hover, :focus-visible) :is(.project-name, .project-arrow, .project-folio, .project-mark) {
+  color: var(--accent);
+}
+
+.project-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: .2rem;
+}
+
+/* A single linked lead on narrow canvases, a facing plate and index on wide ones. */
+@container (min-width: 44rem) {
+  .project-catalogue {
+    display: grid;
+    grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr);
+    align-items: start;
+    column-gap: 6cqi;
+  }
+  .project-preview {
+    display: block;
+    position: sticky;
+    top: calc(var(--nav-h) + 1rem);
+  }
+  .project-preview .project-print {
+    max-width: min(100%, 53svh);
+    margin-block: 0 1.25rem;
+  }
+  .project-preview .project-folio {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    margin-bottom: .65rem;
+    color: var(--sig);
+  }
+  .project-preview .project-folio::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--hairline);
+  }
+  .project-preview p {
+    margin-top: .75rem;
+    color: var(--t2);
+    font: 500 1.08rem/1.55 var(--font-prose);
+    text-wrap: pretty;
+  }
+
+  .project-lead .project-print, .project-mark { display: none; }
+  .project-link .project-folio { display: block; }
+  .project-link {
+    grid-template-columns: 2ch minmax(0, 1fr) 1rem;
+    grid-template-areas:
+      "number name arrow"
+      ". summary summary"
+      ". meta meta";
+    row-gap: .25rem;
+    padding-block: .96rem;
+  }
+  .project-lead .project-name { font: 600 1rem/1.4 var(--font-mono); color: var(--t1); }
+  [data-previewed] :is(.project-name, .project-folio, .project-arrow) { color: var(--accent); }
+  [data-previewed] .project-folio { text-decoration: underline; text-underline-offset: .4em; }
+
+  /* Touch, short windows and inactive URLs still get every description inline. */
+  @media (hover: hover) and (min-height: 37rem) {
+    .project-link[href] {
+      grid-template-areas:
+        "number name arrow"
+        ". meta arrow";
+    }
+    .project-link[href] .project-summary { display: none; }
+    .project-arrow { align-self: center; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="on"] #projects.in-view .project-preview .project-stamp {
+    animation: project-ink .25s var(--ease-out) backwards;
+  }
+}
+@keyframes project-ink { from { opacity: .35; translate: 0 .35rem; } }

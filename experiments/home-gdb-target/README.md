@@ -69,7 +69,7 @@ The star count is a byte. Values of 0, 3, and 120 produce an empty star field, t
 
 ## CSS overrides
 
-`page.css` starts empty. A visitor can write a stylesheet in GDB and observe the decoded rules while paused, or continue to publish a new frame. The browser scopes selectors to this tab's portfolio. The shell and debugger sit outside the scope. Rules support class, element and ID selectors, descendant and child combinations, common state selectors, theme variables, custom variables, colors, spacing, typography, flex/grid layout, gradients, transitions and bounded viewport media queries. Remote assets, external imports, scripts and global rules are excluded. The base stylesheet, application logic and PDF attachment remain repository assets.
+`page.css` starts empty. A visitor can write a stylesheet in GDB and observe the decoded rules while paused, or continue to publish a new frame. The browser scopes selectors to this tab's portfolio. The shell and debugger sit outside the scope. Rules support class, element and ID selectors, descendant and child combinations, common state selectors, theme variables, custom variables, colors, spacing, typography, flex/grid layout, gradients, transitions and bounded viewport media queries. Remote assets, external imports, scripts and global rules are excluded. Edits in the guest leave the base stylesheet, application logic and build-time PDF unchanged.
 
 ```gdb
 set var page.css = "#about { color: #aaddff; } @media (max-width: 640px) { #skills ul { display: grid; } }"

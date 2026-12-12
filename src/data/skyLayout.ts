@@ -1,12 +1,5 @@
 import type { Star } from "./stars";
 
-/**
- * skyLayout —— 每访星象。
- * 星星（互动星）的位置不再手写死，而是当场取随机种子生成：
- * 每次到访/刷新都是一片新星空；页面存活期内布局不变（模块级常量）。
- * 手调坐标仍留在 stars.ts 里，作为内容锚点与生成失败时的兜底参考。
- */
-
 /** mulberry32：小巧的种子随机数发生器（同种子 => 同一片星空） */
 export function mulberry32(seed: number) {
   return function () {
@@ -23,75 +16,112 @@ export function freshSeed(): number {
   return (Math.random() * 4294967296) >>> 0;
 }
 
-type Pt = { x: number; y: number };
-type Band = { xMin: number; xMax: number; yMin: number; yMax: number };
+export type SkyFrame = {
+  width: number;
+  height: number;
+  navBottom: number;
+  heroWidth: number;
+  heroHeight: number;
+  launcherTop: number;
+  launcherWidth?: number;
+  hintTop: number;
+};
 
-/* 天区分上下两带：常亮星（who am I）住上半夜，探索星住下半夜。
-   每天重排位置，但星空的秩序不变。 */
-const BANDS = {
-  desktopFeatured: { xMin: 10, xMax: 84, yMin: 13, yMax: 33 },
-  desktopQuest: { xMin: 8, xMax: 88, yMin: 54, yMax: 80 },
-  mobileFeatured: { xMin: 14, xMax: 82, yMin: 12, yMax: 28 },
-  mobileQuest: { xMin: 10, xMax: 86, yMin: 60, yMax: 86 },
-} satisfies Record<string, Band>;
+const desktop: SkyFrame = {
+  width: 1280, height: 800, navBottom: 76, heroWidth: 560, heroHeight: 260,
+  launcherTop: 730, hintTop: 724,
+};
+const phone: SkyFrame = {
+  width: 390, height: 844, navBottom: 76, heroWidth: 330, heroHeight: 204,
+  launcherTop: 788, hintTop: 746,
+};
 
-/* 桌面让路区：中央大标题、右上魔法月亮 */
-const inTitleZone = (p: Pt) => p.x > 32 && p.x < 68 && p.y > 36 && p.y < 58;
-const inMoonCorner = (p: Pt) => p.x > 74 && p.y < 26;
-/* 移动端月亮缩在右上角（约占 x>68, y<24），常亮星带同样让路 */
-const inMobileMoonCorner = (p: Pt) => p.x > 68 && p.y < 24;
+// A cell includes the entire hit target, its label, focus clearance and (when
+// there's space) the full +6/-10px excursion of the star-drift keyframes.
+const gap = 6;
+const minCell = 44 + gap;
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
-function sample(
-  rng: () => number,
-  band: Band,
-  placed: Pt[],
-  minDist: number,
-  avoid: (p: Pt) => boolean
-): Pt {
-  let fallback: Pt = { x: band.xMin, y: band.yMin };
-  for (let t = 0; t < 300; t++) {
-    const p: Pt = {
-      x: band.xMin + rng() * (band.xMax - band.xMin),
-      y: band.yMin + rng() * (band.yMax - band.yMin),
-    };
-    fallback = p;
-    if (avoid(p)) continue;
-    if (placed.every((q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 >= minDist * minDist)) return p;
+export function layoutSky(all: readonly Star[], seed: number, frame: SkyFrame = desktop) {
+  const { width, height, navBottom, heroWidth, heroHeight, launcherTop, hintTop } = frame;
+  const rng = mulberry32(seed ^ 0x9e3779b9);
+  const points: Record<string, { x: number; y: number }> = {};
+  const top = navBottom + gap;
+  const bottom = launcherTop - gap;
+  const space = bottom - top;
+  const middle = Math.max(heroWidth, width <= 700 ? frame.launcherWidth ?? 0 : 0);
+  const side = (width - middle) / 2 - 2 * gap;
+  const half = Math.ceil(all.length / 2);
+  const featured = all.filter(s => s.featured).length;
+  const lower = all.length - featured;
+  const split = width < lower * 96 && space - heroHeight >= 3 * 62;
+  const balanced = !split && width < lower * 90;
+  const upperCount = balanced ? half : featured;
+  const lowerCount = all.length - upperCount;
+  const lowerRows = split ? 2 : 1;
+  const columns = Math.max(upperCount, Math.ceil(lowerCount / lowerRows));
+
+  // On a short, wide screen the launcher is below the copy. Use the two
+  // margins beside it instead of squeezing two rows above and below it.
+  const flank = side >= 80 && (height < 500 || space - heroHeight < 2 * 66);
+  const sideCols = side >= 168 ? 2 : 1;
+  const sideRows = Math.ceil(half / sideCols);
+  const sideBottom = width <= 700 ? height - gap : bottom;
+  const showHint = !flank && Math.min(bottom, hintTop - gap) - top >= heroHeight + (1 + lowerRows) * 80;
+  const end = showHint ? Math.min(bottom, hintTop - gap) : bottom;
+  const rows = flank ? 0 : 1 + lowerRows;
+  const copyHeight = Math.min(heroHeight, Math.max(1, end - top - rows * minCell));
+  const rowHeight = Math.min(82, (end - top - copyHeight) / (1 + lowerRows));
+  const center = clamp(height / 2,
+    top + copyHeight / 2 + (flank ? 0 : rowHeight),
+    end - copyHeight / 2 - (flank ? 0 : rowHeight * lowerRows));
+  const above = center - copyHeight / 2;
+  const below = center + copyHeight / 2;
+  const cellWidth = flank ? side / sideCols : (width - 2 * gap) / columns;
+  const cellHeight = flank ? (sideBottom - top) / sideRows : Math.min(above - top, (end - below) / lowerRows);
+  const drift = !flank && cellWidth >= 116 && cellHeight >= 82;
+  const buttonWidth = Math.min(104, Math.floor(cellWidth) - gap - (drift ? 6 : 0));
+  const buttonHeight = Math.min(64, Math.floor(cellHeight) - gap - (drift ? 10 : 0));
+
+  // Seeded jitter stays within disjoint cells. Resizing or changing a paint
+  // count never changes which random draws belong to a particular button.
+  function row(start: number, count: number, x: number, y: number, w: number, h: number) {
+    const step = w / count;
+    for (let col = 0; col < count; col++) {
+      const jitterX = (rng() - .5) * (step - buttonWidth - gap - (drift ? 6 : 0)) * .72;
+      const jitterY = (rng() - .5) * (h - buttonHeight - gap - (drift ? 10 : 0)) * .86;
+      const cx = x + step * (col + .5) + jitterX - (drift ? 3 : 0);
+      // Let the outer stars rise along the sides of the wordmark on wide
+      // screens. The center and the full button width stay protected.
+      const clearance = Math.abs(cx - width / 2) - (heroWidth + buttonWidth) / 2 - 2 * gap;
+      const lift = !flank && !split && start === upperCount && (col === 0 || col === count - 1)
+        ? clamp(clearance, 0, copyHeight) * (.32 + .4 * rng()) : 0;
+      const cy = y + h / 2 + jitterY + (drift ? 5 : 0) - lift;
+      // Constellation lines end at the glyph, 8px above the button centre.
+      points[all[start + col].id] = { x: 100 * cx / width, y: 100 * (cy - 8) / height };
+    }
   }
-  return fallback; // 极端密集时兜底，绝不卡死
+
+  if (flank) {
+    for (let i = 0; i < all.length;) {
+      const count = Math.min(sideCols, i < half ? half - i : all.length - i);
+      row(i, count, i < half ? gap : width - side - gap,
+        top + Math.floor((i % half) / sideCols) * cellHeight, side, cellHeight);
+      i += count;
+    }
+  } else {
+    row(0, upperCount, gap, top, width - 2 * gap, above - top);
+    const first = Math.ceil(lowerCount / lowerRows);
+    const h = (end - below) / lowerRows;
+    row(upperCount, first, gap, below, width - 2 * gap, h);
+    if (split) row(upperCount + first, lowerCount - first, gap, below + h, width - 2 * gap, h);
+  }
+  return { points, buttonWidth, buttonHeight, drift, showHint, center, scale: copyHeight / (heroHeight || 1) };
 }
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
-
-/**
- * 每访星象布局：返回 { [starId]: { x, y, mx, my } }。
- * 先放常亮星再放探索星；桌面避开标题与月亮，移动端天然分带避开中央。
- */
+// The remix poster has no DOM to measure and consumes both aspect ratios.
 export function randomLayout(all: Star[], seed = freshSeed()) {
-  const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
-  const ordered = [...all.filter((s) => s.featured), ...all.filter((s) => !s.featured)];
-  const placedDesktop: Pt[] = [];
-  const placedMobile: Pt[] = [];
-  const layout: Record<string, { x: number; y: number; mx: number; my: number }> = {};
-
-  for (const s of ordered) {
-    const d = sample(
-      rng,
-      s.featured ? BANDS.desktopFeatured : BANDS.desktopQuest,
-      placedDesktop,
-      15,
-      (p) => inTitleZone(p) || inMoonCorner(p)
-    );
-    placedDesktop.push(d);
-    const m = sample(
-      rng,
-      s.featured ? BANDS.mobileFeatured : BANDS.mobileQuest,
-      placedMobile,
-      13,
-      s.featured ? inMobileMoonCorner : () => false
-    );
-    placedMobile.push(m);
-    layout[s.id] = { x: round1(d.x), y: round1(d.y), mx: round1(m.x), my: round1(m.y) };
-  }
-  return layout;
+  const wide = layoutSky(all, seed).points;
+  const narrow = layoutSky(all, seed, phone).points;
+  return Object.fromEntries(all.map(({ id }) => [id, { ...wide[id], mx: narrow[id].x, my: narrow[id].y }]));
 }

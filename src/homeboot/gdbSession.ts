@@ -527,6 +527,19 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       return restarting
     }
     return {close,detach,pause,restart,
+      async complete(prefix){
+        if(!ready||parked||detaching||closing||restarting||state.status!=='stopped'||state.busy||
+          !validText(prefix,512)||/[\p{Cc}]/u.test(prefix))return []
+        const text=prefix.trimStart(),indent=prefix.slice(0,prefix.length-text.length)
+        if(!text)return []
+        // Use MI's completion request, not an interpreter command: no echo,
+        // execution, value-history update or interruption of the prompt.
+        const {data}=await ask('-complete '+quote(text))
+        const results=arr(data.matches).map(str)
+        if(!results.length&&data.completion)results.push(str(data.completion))
+        return results.filter(line=>line.startsWith(text)&&(opPattern.test(line)||/^set(?:$| var)/.test(line)))
+          .map(line=>indent+line)
+      },
       resume(kind){return action(async()=>{await execute(execNames[kind])})},
       inspect(expr){return action(async()=>{if(!validText(expr,250))throw Error('Invalid address expression.');const m=await memory(expr);memoryExpr=expr;patch({memory:m})})},
       writePage(field,hex){return action(async()=>{

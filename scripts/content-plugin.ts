@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { chrome } from "../src/data/content.ts";
@@ -17,7 +18,7 @@ export function contentAssets(): Plugin {
     "experiments/home-gdb-target/site-defaults.mjs", "experiments/home-gdb-target/frame.c",
     "experiments/home-gdb-target/frame-state.h", "experiments/home-gdb-target/frame.stars",
     "experiments/home-gdb-target/build.py",
-    "scripts/render-cv.mjs", "scripts/gen_cv_pdf.py", "public/lab/zm.c",
+    "scripts/render-cv.mjs", "scripts/render-cv-pdf.mjs", "scripts/sync-content.mjs", "public/lab/zm.c",
   ]);
 
   return {
@@ -27,6 +28,15 @@ export function contentAssets(): Plugin {
     },
     configResolved(config) { root = config.root; },
     buildStart() { sync(); },
+    writeBundle({ dir }) {
+      if (!dir) return;
+      for (const name of ["cv.txt", "cv.md", "cv.pdf"]) {
+        const published = readFileSync(path.resolve(dir, name));
+        if (!published.length || !published.equals(readFileSync(path.join(root, "public", name)))) {
+          throw Error(`Missing or outdated CV in build output: ${name}`);
+        }
+      }
+    },
     configureServer(server) {
       server.watcher.add([...inputs, "src/homeboot/sky.stars"].map(file => path.join(root, file)));
     },

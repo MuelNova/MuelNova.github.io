@@ -7,10 +7,11 @@
  * 这里保留的坐标仅作内容锚点与生成兜底参考；想加星直接往数组里加，位置不用管。
  */
 
-import { ctfRole, groups, heroRole, profile, projects, sideProjects, skills, socials, kernelResearch } from "./content.ts";
+import { ctfRole, ctfEvent, cv, heroRole, profile, projects, sideProjects, skills, socials, kernelResearch } from "./content.ts";
 
 export type StarContent =
   | { kind: "text"; title: string; body: string; foot?: string }
+  | { kind: "cv"; title: string }
   | {
       kind: "list";
       title: string;
@@ -48,7 +49,7 @@ export const heroStar = {
   name: profile.displayName,
   role: heroRole,
   line: `Designed by Kimi K3 · Built by ${profile.displayName}`,
-  hint: "✦ Explore the stars, or scroll down",
+  hint: "Pick a star or scroll down",
 };
 
 function skyProjects(entries: typeof projects) {
@@ -63,7 +64,7 @@ export const stars: Star[] = [
   // —— 初始亮星：who am I ——
   {
     id: "identity",
-    kicker: "IDENTITY",
+    kicker: "ABOUT",
     label: "Who I am",
     x: 22,
     y: 30,
@@ -76,8 +77,8 @@ export const stars: Star[] = [
     my: 24,
     content: {
       kind: "text",
-      title: `${profile.legalName} · ${profile.alias}`,
-      body: `${heroRole}\n${groups.thu} (THU) · ${groups.pkuDisplay} (PKU)`,
+      title: `${profile.legalName} (${profile.alias})`,
+      body: `${heroRole}\nCS grad student at ${cv.education[0].desc}`,
       foot: "location: Isekai",
     },
   },
@@ -94,7 +95,7 @@ export const stars: Star[] = [
     drift: 1.2,
     content: {
       kind: "text",
-      title: "Memory safety and kernel debugging",
+      title: "Windows kernel traces",
       body: kernelResearch,
     },
   },
@@ -114,7 +115,7 @@ export const stars: Star[] = [
     content: {
       kind: "text",
       title: ctfRole,
-      body: "I spent my undergrad years at BUPT solving pwn challenges.",
+      body: `I played for four years at BUPT. My team won the university division at ${ctfEvent}.`,
     },
   },
 
@@ -133,7 +134,7 @@ export const stars: Star[] = [
     my: 52,
     content: {
       kind: "list",
-      title: "Main Quests",
+      title: "CTF tools and notes",
       items: skyProjects(projects),
     },
   },
@@ -151,7 +152,7 @@ export const stars: Star[] = [
     my: 62,
     content: {
       kind: "list",
-      title: "Side Quests",
+      title: "Games and desktop tinkering",
       items: skyProjects(sideProjects),
     },
   },
@@ -171,8 +172,8 @@ export const stars: Star[] = [
     my: 56,
     content: {
       kind: "text",
-      title: "Stack",
-      body: [skills[0].items.slice(0, 4).join(" · ") + " ", skills[1].items.join(" · "), [...skills[2].items.slice(0, 3), skills[3].items.at(-1)].join(" · ")].join("\n"),
+      title: "What I use",
+      body: [skills[0].items.slice(0, 4).join(" · "), skills[1].items.join(" · "), [...skills[2].items.slice(0, 3), skills[3].items.at(-1)].join(" · ")].join("\n"),
     },
   },
   {
@@ -205,10 +206,8 @@ export const stars: Star[] = [
     mx: 24,
     my: 80,
     content: {
-      kind: "text",
-      title: "$ curl zm.md",
-      body: "Read my CV in your terminal.",
-      foot: "curl zm.md/cv.md · curl -L zm.md/pdf",
+      kind: "cv",
+      title: profile.legalName,
     },
   },
 ];

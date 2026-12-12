@@ -1,6 +1,6 @@
 import HeroSubtitle from "@/remix/HeroSubtitle";
 import { useRemix } from "@/remix/useRemix";
-import { useEffect, useRef, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useMemo, useState, type CSSProperties } from "react";
 import {hasPaint,useSitePaint} from "@/homeboot/useSiteContent";
 import {PresentationScene} from "@/homeboot/PresentationScene";
 import {safeProjectUrl} from "@/homeboot/siteFrame";
@@ -13,14 +13,69 @@ import StarSky from "@/components/StarSky";
 import StarNode from "@/components/StarNode";
 import WandCursor from "@/components/WandCursor";
 import { constellationLines, heroStar, stars as starContent } from "@/data/stars";
-import { randomLayout } from "@/data/skyLayout";
+import { layoutSky, type SkyFrame } from "@/data/skyLayout";
 import { useMotion } from "@/hooks/useMotion";
+import { navigation, projects, sideProjects } from "@/data/content";
+import "./starField.css";
+
+const destinations: Record<string, string> = {
+  identity: "about", research: "publications", ctf: "journey", sidequests: "projects",
+};
 
 const LINE_COLORS: Record<string, string> = {
   core: "rgba(var(--pink-rgb),.5)",
   build: "rgba(var(--yellow-rgb),.45)",
   link: "rgba(var(--cyan-rgb),.45)",
 };
+
+function useSkyFrame(seed: number, held: boolean, editing: boolean, hasStars: boolean, hasTagline: boolean) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [frame, setFrame] = useState<SkyFrame>();
+  const paint = useSitePaint();
+  useLayoutEffect(() => {
+    const sky = rootRef.current;
+    if (!sky || !hasStars) return;
+    const shell = sky.closest("[data-site-source]");
+    const nav = sky.parentElement?.querySelector<HTMLElement>(".nav-shell");
+    const launcher = shell?.querySelector<HTMLElement>(".site-launch-area button");
+    const hint = sky.querySelector<HTMLElement>(".sky-scroll-hint");
+    const copy = sky.querySelector<HTMLElement>(".hero-main");
+
+    function measure() {
+      if (!sky?.clientWidth || !sky.clientHeight || !copy) return;
+      const width = sky.clientWidth, height = sky.clientHeight;
+      // Offsets deliberately exclude entrance animations and scroll parallax.
+      const children = Array.from(copy.children) as HTMLElement[];
+      const first = children[0], last = children.at(-1);
+      if (!first || !last) return;
+      const heroHeight = last.offsetTop + last.offsetHeight - first.offsetTop;
+      const heroWidth = Math.max(...children.map(el => el.offsetWidth));
+      const launch = launcher?.offsetHeight ? launcher.getBoundingClientRect() : null;
+      const next = {
+        width, height, heroHeight, heroWidth,
+        launcherTop: launch ? Math.min(height, launch.top - sky.getBoundingClientRect().top) : height - (editing ? 4 : 64),
+        launcherWidth: launch?.width ?? 0,
+        navBottom: nav?.getBoundingClientRect().bottom ?? (hasPaint(paint, "navigation") ? 76 : 0),
+        hintTop: hint?.offsetHeight ? hint.offsetTop : height,
+      };
+      setFrame(old => old && (Object.keys(next) as (keyof SkyFrame)[]).every(key => next[key] === old[key]) ? old : next);
+    }
+
+    measure();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    for (const el of [sky, nav, launcher, hint, ...Array.from(copy?.children ?? [])]) {
+      if (el) observer?.observe(el);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [paint, held, editing, hasStars, hasTagline]);
+  const layout = useMemo(() => layoutSky(starContent, seed, frame), [seed, frame]);
+  const shift = frame && hasStars ? layout.center - frame.height / 2 : 0;
+  return { rootRef, layout, shift };
+}
 
 /**
  * 星空首屏：满屏 anime 夜空，星星悬停/聚焦/触摸展开，
@@ -34,17 +89,26 @@ export default function StarField({boot}: {boot:HomeBoot}) {
   const scene=starsReady && (!customKana || boot.scene?.replace) ? boot.scene : undefined, ending=scene?.replace;
   const showHero=!ending&&(titleReady||heroReady||skyReady);
   const title=boot.page?.title??heroStar.name;
+  const tagline = boot.page?.tagline;
+  const hasTagline = !!tagline && tagline !== heroStar.line;
   const gap = title.indexOf(" ");
   const sparkle = boot.page?.tint ?? "#ffe066";
   const { motionOn } = useMotion();
-  const isMobile = useMediaQuery("(max-width: 640px)");
+  const narrow = useMediaQuery("(max-width: 640px)");
+  const touchOrShort = useMediaQuery("(pointer: coarse), (max-width: 700px), (max-height: 500px)");
+  const isMobile = narrow || touchOrShort;
   const { view, open, editable, activeStar: openId, setStar: setOpenId, processes } = useRemix();
   const pageProjects=boot.page?.projects, cards=boot.page?.skyCards, socials=boot.page?.socials;
   const seed=skyReady?(boot.page?.skySeed||view.seed):0;
   const phases=["auto","twilight","night","midnight","dawn"] as const;
   const phase=boot.page?.skyPhase ? phases[boot.page.skyPhase]??"auto" : view.phase;
   const counts=skyStarCounts(starsReady&&!ending?boot.page?.dust:0,skyReady?starContent.length:0);
-  const coords=useMemo(()=>randomLayout(starContent,seed),[seed]);
+  const { rootRef, layout, shift } = useSkyFrame(seed, held, open, counts.navigation > 0, hasTagline);
+  const coords = layout.points;
+  const links = navigation(boot.page?.navLabels).filter(({ id }) => {
+    if (id === "projects") return !paint || pageProjects?.some((_, i) => hasPaint(paint, "project" + i));
+    return hasPaint(paint, id === "publications" ? "navigation" : id);
+  });
   const allStars = useMemo(() => {
 
     return starContent.map((s,i) => {
@@ -55,21 +119,38 @@ export default function StarField({boot}: {boot:HomeBoot}) {
       }
       if(socials && content.kind==="links")content={...content,links:hasPaint(paint,"contact")?socials:[]};
       if(pageProjects&&content.kind==='list'&&(s.id==='projects'||s.id==='sidequests')){
-        const offset=s.id==='projects'?0:6;
-        content={...content,items:pageProjects.slice(offset,offset+6).filter((_,i)=>hasPaint(paint,"project"+(offset+i))).map(p=>({
-          name:p.name+(p.stars==null?'':' ★'+p.stars),desc:p.desc,url:safeProjectUrl(p.url)??'',
-        }))};
+        const originals = s.id === "projects" ? projects : sideProjects;
+        const offset = s.id === "projects" ? 0 : projects.length;
+        content = { ...content, items: pageProjects.slice(offset, offset + originals.length).flatMap((p, i) => {
+          if (!hasPaint(paint, "project" + (offset + i))) return [];
+          // Use the card copy until the live page changes this project.
+          const original = originals[i];
+          const desc = p.name === original.name && p.desc === original.desc ? original.skyDesc ?? p.desc : p.desc;
+          return [{ name: p.name + (p.stars == null ? "" : " ★" + p.stars), desc, url: safeProjectUrl(p.url) ?? "" }];
+        }) };
       }
       return {...s,...coords[s.id],kicker:card?.kicker??s.kicker,label:card?.label??s.label,content};
     });
   }, [coords,pageProjects,cards,socials,paint]);
   const STARS=useMemo(()=>allStars.slice(0,counts.navigation),[allStars,counts.navigation]);
+  const [preview, setPreview] = useState<string | null>(null);
+  if (preview && (isMobile || !STARS.some(s => s.id === preview))) setPreview(null);
+  const activeId = openId ?? preview;
   useEffect(()=>{
     if(openId&&!STARS.some(s=>s.id===openId))setOpenId(null);
   },[openId,STARS,setOpenId]);
+  useEffect(() => {
+    if (!activeId) return;
+    function dismiss(event: MouseEvent) {
+      if ((event.target as Element).closest?.("[data-site-star], .star-panel, .star-card-backdrop")) return;
+      setPreview(null);
+      setOpenId(null);
+    }
+    document.addEventListener("click", dismiss, true);
+    return () => document.removeEventListener("click", dismiss, true);
+  }, [activeId, setOpenId]);
   const LINES = useMemo(() => constellationLines(STARS), [STARS]);
   const [processId, setProcessId] = useState<number|null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const [visible,setVisible]=useState(true);
   useEffect(()=>{
     const element=rootRef.current;
@@ -84,10 +165,10 @@ export default function StarField({boot}: {boot:HomeBoot}) {
     document.addEventListener('visibilitychange',sync);
     sync();
     return ()=>{observer?.disconnect();document.removeEventListener('visibilitychange',sync);};
-  },[]);
-  const anyOpen = STARS.some(s=>s.id===openId);
+  },[rootRef]);
+  const anyOpen = STARS.some(s=>s.id===activeId);
   // 展开某颗星时，它所在的整个星座亮起来，其余连线退到幕后
-  const activeGroup = STARS.find((s) => s.id === openId)?.constellation ?? null;
+  const activeGroup = STARS.find((s) => s.id === activeId)?.constellation ?? null;
 
   useEffect(() => {
     const sky = rootRef.current;
@@ -104,7 +185,7 @@ export default function StarField({boot}: {boot:HomeBoot}) {
       for (const name of ["--sky-star-y", "--sky-star-scale", "--sky-layer-y", "--sky-title-y"])
         sky.style.removeProperty(name);
     };
-  }, [motionOn]);
+  }, [motionOn, rootRef]);
 
   return (
     <div ref={rootRef} id="sky" {...scene?.rootProps} data-star-count={starsReady?counts.total:undefined} data-held={held||undefined} data-static-sky={held||ending||undefined} data-sky-paused={!visible||undefined} className="relative min-h-[100svh] overflow-hidden" aria-label="Sky navigation">
@@ -114,29 +195,26 @@ export default function StarField({boot}: {boot:HomeBoot}) {
         <PresentationScene key={boot.take} scene={scene} committed={boot.committedPage?.extension}/>
       </div>}
 
-      {/* 中央标题（初始可见；有星展开时淡出，让气泡卡清爽） */}
       {showHero&&<div
-        className="hero-copy pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center px-5 text-center"
-        style={{ opacity: !held && anyOpen ? 0.12 : 1, transition: "opacity .35s ease" }}
+        className="hero-copy hero-main pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center text-center"
+        style={{
+          "--hero-center": `calc(50% + ${shift}px)`,
+          paddingTop: Math.max(0, shift * 2), paddingBottom: Math.max(0, -shift * 2),
+          scale: counts.navigation ? layout.scale : 1,
+        } as CSSProperties}
       >
-        {skyReady&&<p {...scene?.labelProps} className="hero-kana font-pixel text-sm tracking-[0.5em]" style={{color:"var(--cyan)"}} aria-live="polite" aria-atomic="true">
+        {skyReady&&<p {...scene?.labelProps} className="hero-kana" aria-live="polite" aria-atomic="true">
           {scene?.label ? <span key={boot.take}>{scene.label}</span> : boot.page?.skyKana??heroStar.kana}
         </p>}
-        {titleReady&&<h1 aria-label={title}
-          className="text-neon mt-3 font-black leading-none tracking-tight"
-          style={{ fontSize: "clamp(2.8rem, 9vw, 6.2rem)", animation: "pop-in .9s var(--ease-pop) both .35s" }}
-        >
+        {titleReady&&<h1 aria-label={title} className="hero-wordmark">
           {gap<0 ? title : title.slice(0,gap)}
-          {gap>=0 && <>{" "}{counts.total>0&&<span aria-hidden="true" className="sparkle anim-star mx-2 inline-block h-[0.4em] w-[0.4em]" style={{ background: sparkle }} />}
-          {title.slice(gap+1)}</>}
+          {gap>=0 && <>{" "}{counts.total>0&&<span aria-hidden="true" className="sparkle hero-wordmark-star" style={{ background: sparkle }} />}
+          <em>{title.slice(gap+1)}</em></>}
         </h1>}
-        {heroReady&&<><p className={"remix-subtitle mt-4 font-mono text-sm tracking-wide" + (open ? " remix-editable" : "")} style={{ color: "var(--pink)", animation: "rise-in .8s var(--ease-out) both .5s" }}>
+        {heroReady&&<><p className={"remix-subtitle" + (open ? " remix-editable" : "")}>
           {boot.page&&(held||!editable)?<span data-remix-subtitle>{boot.page.subtitle}</span>:<HeroSubtitle />}
         </p>
-        <p className="mt-3 max-w-md text-[15px]" style={{ color: "var(--muted)", animation: "rise-in .8s var(--ease-out) both .62s" }}>
-          {boot.page?.tagline??heroStar.line}
-        </p></>}
-
+        {hasTagline && <p className="hero-tagline">{tagline}</p>}</>}
       </div>}
 
       {/* 星座连线：按组着色；有星展开时，同组连线亮起（移动端星星收拢，连线隐藏） */}
@@ -161,14 +239,22 @@ export default function StarField({boot}: {boot:HomeBoot}) {
       </svg>
 
       {/* 星星层（气泡卡需盖过中央标题层） */}
-      <div className="star-layer absolute inset-0" style={{ zIndex: 30 }}>
+      <div className="star-layer sky-nodes absolute inset-0" data-compact={!layout.drift || undefined} style={{
+        "--target-width": `${layout.buttonWidth}px`, "--target-height": `${layout.buttonHeight}px`,
+        zIndex: 30,
+      } as CSSProperties}>
         {STARS.map((s,i) => (
           <StarNode
             key={s.id}
             isMobile={isMobile} star={s} note={s.content.kind==="text"?undefined:cards?.[i]}
-            open={openId === s.id}
-            onToggle={() => setOpenId(openId === s.id ? null : s.id)}
-            onClose={() => setOpenId(null)}
+            link={links.find(item => item.id === (destinations[s.id] ?? s.id))}
+            active={activeId === s.id}
+            pinned={openId === s.id}
+            onPreview={show => {
+              if (!openId && !isMobile) setPreview(current => show ? s.id : current === s.id ? null : current);
+            }}
+            onToggle={() => { setPreview(null); setOpenId(openId === s.id ? null : s.id); }}
+            onClose={() => { setPreview(null); setOpenId(null); }}
           />
         ))}
       </div>
@@ -187,8 +273,9 @@ export default function StarField({boot}: {boot:HomeBoot}) {
         </button>)}
       </div>}
       {/* 底部提示 */}
-      {!ending&&counts.total>0&&<div className="sky-scroll-hint hero-copy pointer-events-none absolute bottom-7 left-1/2 z-20 -translate-x-1/2 text-center">
-        <p className="font-pixel text-[11px] tracking-[0.3em]" style={{ color: "var(--faint)" }}>{boot.page?.skyHint??heroStar.hint}</p>
+      {!ending&&counts.total>0&&<div className="sky-scroll-hint hero-copy pointer-events-none absolute bottom-7 left-1/2 z-20 -translate-x-1/2 text-center"
+        style={{visibility: layout.showHint ? "visible" : "hidden"}}>
+        <p>{boot.page?.skyHint??heroStar.hint}</p>
         <span aria-hidden="true" className="sparkle anim-twinkle mx-auto mt-2 block h-3 w-3" style={{ background: "var(--pink)" }} />
       </div>}
 

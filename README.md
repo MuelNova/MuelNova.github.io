@@ -8,20 +8,22 @@ MuelNova 的个人主页。浏览器里可以看星图、项目和简历，也�
 
 | 想更新的内容 | 编辑哪一项 |
 | --- | --- |
-| 当前公司、职位和方向 | `work`，用于首页、About、Journey、身份星和简历 |
+| 当前公司、职位和方向 | `work`，用于首页、About、工作经历、身份星和简历 |
 | 以前的实习和学历 | `internship`、`experience` 和 `education`，供履历和简历共用 |
 | 署名、联系地址、About 自述 | `profile`、`socials`、`about.paragraphs` |
 | 项目 | `projects` 或 `sideProjects`。简历默认复用 `desc`，需要短版时填 `cvDesc`，星图卡片使用 `skyDesc` |
 | 技能、兴趣、简历专用文案 | `skills`、`interests`、`cv` |
 
-`npm run dev` 和 `npm run build` 会同步生成 `public/cv.txt`、`public/cv.md`、打印版简历和首页 ELF。也可以运行 `npm run content:sync` 单独更新。提交生成文件时带上 `experiments/home-gdb-target/build-state.json`；这样其他机器可直接复用匹配的 ELF。改动 ELF 数据时需要带 AArch64 后端的 Clang。
+`npm run dev` 和 `npm run build` 都会生成 `public/cv.txt`、`public/cv.md` 和 `public/cv.pdf`。只想更新内容可以运行 `npm run content:sync`。这三个文件由 Git 忽略，Cloudflare 构建时会从源码生成。打印版用 PDFKit 排成一页 A4，所需的中日文字体随 npm 依赖安装。
 
-自带 PDF 由同一份资料排版，重新排版时使用 ReportLab 和中文字体。也可以用自己的文件替换 `public/cv.pdf`；同步时会保留这份自定义 PDF。移走它会恢复自动排版。
+用自己的文件替换 `public/cv.pdf` 后，本地同步会保留它，移走它就会恢复自动排版。自定义 PDF 只会出现在这台机器构建的 `dist/` 里，远端构建看不到它。
+
+首页的 Linux 程序内嵌两份文本简历。同步后，若 `public/lab/zm.c`、`public/lab/zm.md` 和 `experiments/home-gdb-target/build-state.json` 有变化，把它们和源码一起提交。这样其他机器可以直接复用匹配的 ELF。重新编译需要带 AArch64 后端的 Clang。
 
 ## 用 Pwndbg 改首页，再截张图
 
-1. 打开首页。在支持 WebAssembly JSPI 的浏览器里，默认页面显示后，这个标签页会启动自己的 Linux 和首页进程 `/var/www/zm.md`。首次访问只浏览首页时，不会加载调试包。
-2. 点 **Open Console · zm.md** 打开 BusyBox shell。`pwd` 显示 `/root`，`ls /var/www` 可以看到 `zm.md` 和 `zm.c`。输入 `debugger` 并回车，附加到正在显示的首页。网页会在打开控制台后预先加载 Pwndbg。如果这时仍在加载，首页进程会继续运行，命令会等同一次加载完成。
+1. 打开首页。首次访问只浏览作品、简历时不加载 Linux 或调试包。支持 WebAssembly JSPI 的浏览器可以按需启动独立的 Linux 和首页进程 `/var/www/zm.md`。
+2. 点 **Open Console** 打开 BusyBox shell。`pwd` 显示 `/root`，`ls /var/www` 可以看到 `zm.md` 和 `zm.c`。Shell 的 **Actions** 默认展开。点 `debugger` 预填命令，按回车附加到当前首页。加载时首页进程继续运行。
 3. 等 **Stopped** 后输入 `set var page.title = "Nova"`，按回车。首页大标题和浏览器标签标题都会显示从暂停的进程里读回的名字。**Actions → Command guide** 提供可修改的命令示例，选中后按 **Enter** 或 **Run** 执行。
 4. 点 **Continue**，让进程将改动发布为新的一帧。点 **Detach to shell** 返回原来的 shell，随后点控制台右上角的 **×**，即可截取没有面板的首页。修改过的标题和首页 PID 都会保留。
 
@@ -31,7 +33,9 @@ MuelNova 的个人主页。浏览器里可以看星图、项目和简历，也�
 
 调试器和 shell 共用一个控制台窗口。桌面右侧的 **Actions** 可查看建议命令、源码和寄存器，在窄屏上以抽屉展开。焦点在调试窗口而不在输入框时，可按 **3** 将 `break draw_cv` 填入提示符，再按回车设断点。桌面可以拖标题栏移动窗口，拖边缘或角落调整大小，双击拖动手柄恢复默认布局。**Enter full screen** 可放大控制台，按 **Esc** 退出全屏。手机保留底部面板。
 
-在 GDB 命令行输入 `si` 并回车。每次停稳后，空行再按一次 Enter 就执行下一条机器指令。Shell 不会用空回车重放上一条命令。启动细节在 **Diagnostics** 里。
+在 Shell 或 GDB 里输入几个字符，按 **Tab** 补全。有多个候选时，再按 **Tab** 轮换，**Esc** 收起。空输入框或 **Shift+Tab** 仍可切换焦点。
+
+GDB 停稳后，空行按 **Enter** 会重复上一条执行或查看命令，例如 `si`、`c`、`p page.stars`。修改变量、设置断点和 Shell 命令不会自动重复。启动细节在 **Diagnostics** 里。
 
 | 想做什么 | 入口与结果 |
 | --- | --- |
@@ -89,7 +93,9 @@ npm run setup:pwndbg
 npm run dev
 ```
 
-`npm ci` 会准备锁定版本的 Unkernel。首次准备 Pwndbg 时，脚本校验官方 Linux ARM64 portable 包、生成压缩块索引并在客体内检查插件，准备期间可能占用较多 CPU。以后日常预览只需 `npm run dev`。本地只看首页的常驻进程时，可以跳过 `setup:pwndbg`。生产构建会自动准备和校验调试包，已准备好的文件可以复用。在线版在打开控制台时预载 Pwndbg 启动和首次查看寄存器用到的数据页（当前约 24 MiB），面板显示下载进度。这些文件可在同版本刷新后复用。其他命令访问的额外数据按需加载。如果同一浏览器曾成功进入调试器，之后在可见标签页也可于首帧后空闲时预热。预热期间不会附加或暂停首页。需要手选归档的离线启动器只在执行调试命令后打开文件选择框。测量方法和本地结果见[部署指南](./DEPLOY.md)。
+`npm ci` 会准备锁定版本的 Unkernel。首次准备 Pwndbg 时，脚本校验官方 Linux ARM64 portable 包、生成压缩块索引并在客体内检查插件，准备期间可能占用较多 CPU。以后日常预览只需 `npm run dev`。本地仅浏览首页或使用 shell 可以跳过 `setup:pwndbg`。生产构建会自动准备和校验调试包，已准备好的文件可以复用。
+
+在线版首次选择调试入口时可预载启动页包（含索引约 23.81 MiB）。仅打开 shell 不会触发这次下载。同版本刷新可以复用缓存，后续命令所需的额外数据按需加载。曾成功进入调试器的浏览器可在可见标签页空闲时预热，不会附加或暂停首页。需要手选归档的离线启动器只在执行调试命令后打开文件选择框。测量方法和回退条件见[部署指南](./DEPLOY.md)。
 
 | 用途 | 命令和产物 |
 | --- | --- |

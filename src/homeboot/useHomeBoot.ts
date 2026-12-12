@@ -7,7 +7,7 @@ import {emptyGdbState,updateStartup,type GdbActions,type GdbDesk,type GdbState} 
 import type {SiteDaemon} from './siteDaemon'
 import {createHomeDaemonLease} from './homeDaemonLease'
 import {createHomeDebuggerLifecycle} from './homeDebuggerLifecycle'
-import {rememberDebuggerUse,scheduleDebuggerPrewarm} from './debuggerPrewarm'
+import {canSpeculate,rememberDebuggerUse,scheduleDebuggerPrewarm} from './debuggerPrewarm'
 
 const starsAt = 2 * siteFieldRange('page.stars')!.offset
 type Display = {committed:string|null;paint:PaintDraft|null;take?:number;miss?:Miss}
@@ -21,7 +21,10 @@ export function useHomeBoot(){
   const [minimized,setMinimized]=useState(false)
   const [consoleOpen,setConsoleOpen]=useState(false)
   const [consoleStarted,setConsoleStarted]=useState(false)
-  const openConsole=useCallback(()=>{setConsoleStarted(true);setConsoleOpen(true);setMinimized(false)},[])
+  const openConsole=useCallback(()=>{
+    performance.mark?.('zm:console-open')
+    setConsoleStarted(true);setConsoleOpen(true);setMinimized(false)
+  },[])
   const closeConsole=useCallback(()=>{setConsoleOpen(false);setMinimized(false)},[])
   const [resident,setResident]=useState<SiteDaemon|null>(null)
   const [daemon]=useState(()=>createHomeDaemonLease(async(signal,onFrame)=>{
@@ -41,7 +44,7 @@ export function useHomeBoot(){
       })
     },
     paint(draft){sawExposure.current=false;setDisplay({committed:null,paint:draft})},
-    ready:setResident,
+    ready(daemon){performance.mark?.('zm:page-live');setResident(daemon)},
   }))
   const [lifecycle]=useState(()=>createHomeDebuggerLifecycle(async(signal,update,_loader,startAt,standby)=>{
     const [process, {openGdbSession}] = await Promise.all([
@@ -52,6 +55,7 @@ export function useHomeBoot(){
     return openGdbSession(signal,update,undefined,startAt,process,standby)
   },{
     begin(startAt,warm){
+      performance.mark?.('zm:debug-request')
       if(startAt==='entry')daemon.beginEntry()
       setConsoleOpen(true);setSuggested(undefined);setMinimized(false)
       const initial=emptyGdbState()
@@ -65,48 +69,69 @@ export function useHomeBoot(){
   }))
   const remembered=useRef(false)
   const atPrompt=state?.status==='stopped'&&state.pluginStatus==='ready'&&!!state.inferiorPid&&!state.busy
+  const startupStage=state?.status==='loading'?state.startup.stage:null
+  useEffect(()=>{
+    if(startupStage)performance.mark?.('zm:startup:'+startupStage)
+  },[startupStage])
   useEffect(()=>{
     if(atPrompt&&!remembered.current){
+      performance.mark?.('zm:prompt-ready')
       remembered.current=true
       rememberDebuggerUse(window)
     }
   },[atPrompt])
+  const previewConsole=useCallback(()=>{
+    if(!document.hidden&&canSpeculate(window))void daemon.acquire().catch(()=>{})
+  },[daemon])
+  const previewDebugger=useCallback(()=>{
+    if(resident&&!document.hidden)scheduleDebuggerPrewarm(window,resident.signal,true,lifecycle.prewarm)
+  },[resident,lifecycle])
   useEffect(()=>{
-    let raf=0,timer=0,attempted=false
-    const startAfterPaint=()=>{
-      if(attempted||document.hidden||raf||timer)return
-      raf=requestAnimationFrame(()=>{raf=0;timer=window.setTimeout(()=>{
-        timer=0;if(document.hidden)return
-        attempted=true
-        // The regular page remains usable if JSPI or the optional runtime is unavailable.
-        // An explicit debugger action retries the same lease and reports any error.
+    let visit:AbortController|undefined
+    const showPage=()=>{
+      if(visit)return
+      visit=new AbortController()
+      const {signal}=visit
+      // The single-file demos ship Linux inline and deliberately start live.
+      if(location.protocol==='file:'){
         void daemon.acquire().catch(()=>{})
-      },0)})
+        return
+      }
+      scheduleDebuggerPrewarm(window,signal,false,async()=>{
+        const process=await daemon.acquire()
+        if(!signal.aborted&&!process.signal.aborted&&!document.hidden&&canSpeculate(window))
+          await lifecycle.prewarm()
+      })
     }
-    const unschedule=()=>{cancelAnimationFrame(raf);window.clearTimeout(timer);raf=0;timer=0}
-    const hidePage=()=>{unschedule();attempted=false;lifecycle.release();daemon.release();setConsoleStarted(false);setConsoleOpen(false);setMinimized(false);setResident(null);setDisplay({committed:null,paint:null});setState(null)}
-    const visibility=()=>{if(!document.hidden)startAfterPaint()}
-    startAfterPaint()
-    window.addEventListener('pagehide',hidePage)
-    window.addEventListener('pageshow',startAfterPaint)
-    document.addEventListener('visibilitychange',visibility)
-    return ()=>{
-      unschedule()
-      window.removeEventListener('pagehide',hidePage)
-      window.removeEventListener('pageshow',startAfterPaint)
-      document.removeEventListener('visibilitychange',visibility)
+    const release=()=>{
+      visit?.abort();visit=undefined
       lifecycle.release();daemon.release()
+    }
+    const hidePage=()=>{
+      release();remembered.current=false
+      sawExposure.current=false
+      setConsoleStarted(false);setConsoleOpen(false);setMinimized(false)
+      setResident(null);setDisplay({committed:null,paint:null});setState(null)
+    }
+    showPage()
+    window.addEventListener('pagehide',hidePage)
+    window.addEventListener('pageshow',showPage)
+    return ()=>{
+      window.removeEventListener('pagehide',hidePage)
+      window.removeEventListener('pageshow',showPage)
+      release()
     }
   },[lifecycle,daemon])
   useEffect(()=>{
-    if(!resident)return
-    return scheduleDebuggerPrewarm(window,resident.signal,consoleOpen,lifecycle.prewarm)
+    if(resident&&consoleOpen&&location.protocol==='file:')
+      return scheduleDebuggerPrewarm(window,resident.signal,true,lifecycle.prewarm)
   },[resident,consoleOpen,lifecycle])
   function close(){
     const entry=daemon.entryToken()
     void lifecycle.detach().then(()=>daemon.cancelEntry(entry));setState(null)
   }
   const actions=useMemo<GdbActions>(()=>({
+    complete:lifecycle.complete,
     command:s=>lifecycle.run(guest=>guest.command(s)),
     toggleBreak:n=>lifecycle.run(guest=>guest.toggleBreak(n)),
     inspect:s=>lifecycle.run(guest=>guest.inspect(s)),
@@ -141,6 +166,6 @@ export function useHomeBoot(){
   }
   const source=paint?(paint.stages.length?'paint':'empty'):frame?(live?'memory':'frame'):'static'
   return {page,displayHex,source,paint,scene,sceneCss:presentation?.css,take:!ending&&page?.dust===0?display.take:undefined,committedPage,pid:state?.inferiorPid??resident?.pid,
-    acquireDaemon:daemon.acquire,consoleStarted,consoleOpen,openConsole,closeConsole,desk,restart:lifecycle.restart,close,minimized,setMinimized}
+    acquireDaemon:daemon.acquire,consoleStarted,consoleOpen,openConsole,closeConsole,previewConsole,previewDebugger,desk,restart:lifecycle.restart,close,minimized,setMinimized}
 }
 export type HomeBoot=ReturnType<typeof useHomeBoot>

@@ -11,11 +11,13 @@ import SkyDust from "@/components/SkyDust";
 import { chrome } from "@/data/content";
 import { useDeckPaging } from "@/hooks/useDeckPaging";
 import { useRevealAll } from "@/hooks/useInView";
+import { useLiveFeedback } from "@/hooks/useLiveFeedback";
 import About from "@/sections/About";
 import CliSection from "@/sections/CliSection";
 import Contact from "@/sections/Contact";
 import Journey from "@/sections/Journey";
 import Projects from "@/sections/Projects";
+import Publications from "@/sections/Publications";
 import Skills from "@/sections/Skills";
 import StarField from "@/sections/StarField";
 import {hasPaint,type VisiblePaint} from "@/homeboot/useSiteContent";
@@ -34,6 +36,8 @@ function EditorUnavailable({ children }: { children: ReactNode }) {
 
 const RemixProvider = lazy(() => import("@/remix/RemixProvider").catch(() => ({ default: EditorUnavailable })));
 const Navigation=memo(Nav);
+const Sky=memo(StarField,({boot:a},{boot:b})=>
+  a.page===b.page&&a.committedPage===b.committedPage&&a.consoleOpen===b.consoleOpen&&a.scene===b.scene&&a.take===b.take);
 const PageBody=memo(function PageBody({page,paint,debugging}:{page:HomeBoot['page'];paint:VisiblePaint;debugging:boolean}){
   const shown=(stage:string)=>hasPaint(paint,stage);
   const projects=page?.projects.some((_,i)=>shown('project'+i))??!paint;
@@ -43,6 +47,7 @@ const PageBody=memo(function PageBody({page,paint,debugging}:{page:HomeBoot['pag
     {!debugging&&shown('stars')&&<SkyDust count={skyStarCounts(page?.dust,stars.length).below} seed={page?.skySeed}/>}
     {sections&&<main className="relative z-10">
       {shown('about')&&<About/>}{shown('journey')&&<Journey/>}
+      {shown('navigation')&&<Publications/>}
       {projects&&<Projects site={page}/>}
       {shown('skills')&&<Skills/>}{shown('cv')&&<CliSection site={page}/>}
       {shown('contact')&&<Contact/>}
@@ -56,6 +61,13 @@ const channelList=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).jo
 // do not rerender with each shell write.
 function ConsoleDock({boot}:{boot:HomeBoot}) {
   const shell=useSiteShell(boot.consoleStarted,boot.acquireDaemon,boot.restart);
+  const shellReady=useRef(false);
+  useEffect(()=>{
+    if(!shellReady.current&&shell.status==='ready'){
+      performance.mark?.('zm:shell-ready');
+      shellReady.current=true;
+    }
+  },[shell.status]);
   const [Panel, setPanel] = useState<typeof import("@/homeboot/GdbPanel").default>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -72,6 +84,7 @@ function ConsoleDock({boot}:{boot:HomeBoot}) {
     setLoadAttempt(attempt => attempt + 1);
   }
   const panel=useRef<HTMLDivElement>(null);
+  const toggle=useRef<HTMLButtonElement>(null);
   const [full,setFull]=useState(false),fullShortcut=useRef<HTMLButtonElement>(null),usedShortcut=useRef(false);
   useLayoutEffect(()=>{
     if(!usedShortcut.current)return;
@@ -79,7 +92,11 @@ function ConsoleDock({boot}:{boot:HomeBoot}) {
     else {usedShortcut.current=false;fullShortcut.current?.focus({preventScroll:true})}
   },[full]);
   useLayoutEffect(()=>{
-    if(!boot.consoleOpen||boot.minimized)return;
+    if(!boot.consoleOpen)return;
+    if(boot.minimized){
+      toggle.current?.focus({preventScroll:true});
+      return;
+    }
     const surface=panel.current?.querySelector<HTMLElement>('input[aria-label="Shell command"]:not(:disabled)')??panel.current?.querySelector<HTMLElement>('.gdb-dock');
     surface?.focus({preventScroll:true});
   },[boot.consoleOpen,boot.minimized,Panel]);
@@ -89,7 +106,7 @@ function ConsoleDock({boot}:{boot:HomeBoot}) {
         <div className="site-console-controls">
           <button type="button" className="site-debug-toggle site-console-full" aria-label="Open console full screen" ref={fullShortcut}
             onClick={()=>{usedShortcut.current=true;setFull(true)}}>Full screen</button>
-          <button className="site-debug-toggle" type="button"
+          <button ref={toggle} className="site-debug-toggle" type="button"
             aria-label={(boot.minimized?'Expand ':'Minimize ')+(boot.desk?'debugger':'console')}
             aria-expanded={!boot.minimized} aria-controls="site-debug-panel" onClick={()=>boot.setMinimized(v=>!v)}>
             {boot.minimized?'▴ Open console':'▾ Minimize'} <span>zm.md{boot.pid?' · PID '+boot.pid:''} · {boot.desk?.status??'shell'}</span>
@@ -98,7 +115,7 @@ function ConsoleDock({boot}:{boot:HomeBoot}) {
         </div>
         <div id="site-debug-panel" hidden={!boot.consoleOpen||boot.minimized} ref={panel}>
           {Panel
-            ? <Panel fullscreen={{active:full,set:setFull}} {...(boot.desk?{desk:boot.desk}:{shell})}/>
+            ? <Panel fullscreen={{active:full,set:setFull}} {...(boot.desk?{desk:boot.desk}:{shell,pageLive:!!boot.pid,previewDebugger:boot.previewDebugger})}/>
             : <p className="px-3 py-2 font-mono text-sm text-white" role="status">{loadFailed
                 ? <>Could not load the console. <button type="button" className="underline" onClick={retryPanel}>Retry</button></>
                 : "Opening console…"}</p>}
@@ -111,7 +128,14 @@ function HomeContent({boot}: {boot:HomeBoot}) {
   const remix = useRemix();
   const rootRef = useRevealAll<HTMLDivElement>(!boot.consoleOpen && !boot.paint);
   const debugging=boot.consoleOpen;
+  useLiveFeedback(rootRef,boot.page,boot.source);
   const launcher=useRef<HTMLButtonElement>(null),wasOpen=useRef(boot.consoleOpen);
+  const hoverTimer=useRef<number|undefined>(undefined);
+  function cancelPreview(){window.clearTimeout(hoverTimer.current)}
+  useEffect(()=>{
+    window.addEventListener("pagehide",cancelPreview);
+    return ()=>{window.removeEventListener("pagehide",cancelPreview);cancelPreview()};
+  },[]);
   useLayoutEffect(()=>{
     if(wasOpen.current&&!boot.consoleOpen)launcher.current?.focus({preventScroll:true});
     wasOpen.current=boot.consoleOpen;
@@ -162,14 +186,25 @@ function HomeContent({boot}: {boot:HomeBoot}) {
         {shown('navigation')&&<><a href="#about" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[90] focus:rounded-lg focus:px-4 focus:py-2"
           style={{ background: "var(--cyan)", color: "#0b0713" }}>{page?.skipToContent??chrome.skipToContent}</a>
           <Navigation/></>}
-        {sky&&<StarField boot={boot}/>}
+        {sky&&<Sky boot={boot}/>}
         <PageBody page={page} paint={paint} debugging={debugging}/>
       </>}
       </div>
-      {!boot.consoleOpen&&<div className="site-launch-area"><div className="sky-debug-commands"><div>
-        <button ref={launcher} type="button" className="sky-lab-link" aria-label="Open Console · zm.md"
-          onClick={()=>{remix.setStar(null);boot.openConsole()}}>Open Console · zm.md</button>
-      </div></div></div>}
+      {!boot.consoleOpen&&<div className="site-launch-area"><div className="sky-debug-commands">
+        <button ref={launcher} type="button" className="sky-lab-link" aria-label="Open Console · zm.md" aria-describedby="console-tip"
+          onPointerEnter={event=>{
+            if(event.pointerType!=="mouse"||boot.pid)return;
+            cancelPreview();
+            hoverTimer.current=window.setTimeout(boot.previewConsole,200);
+          }}
+          onPointerLeave={cancelPreview}
+          onFocus={event=>{if(!boot.pid&&event.currentTarget.matches(':focus-visible'))boot.previewConsole()}}
+          onClick={()=>{cancelPreview();remix.setStar(null);boot.openConsole()}}>
+          <span aria-hidden="true" className="console-symbol">&gt;_</span> Open Console
+          {boot.pid&&<span className="site-process-status">Live · PID {boot.pid}</span>}
+        </button>
+        <span id="console-tip" role="tooltip">{boot.pid?"This page is a running Linux process.":"Run this page in Linux, right in this tab."}</span>
+      </div></div>}
       {boot.consoleStarted&&<ConsoleDock boot={boot}/>}
     </div></SiteContentProvider>
   );

@@ -94,7 +94,7 @@ catch(error){if(error.code!=='MODULE_NOT_FOUND'||process.env.ZM_JSDOM_PATH)throw
 test('only opened star cards mount, with working links, Escape and mobile backdrop', {skip:!JSDOM}, async()=>{
   const pageHex=elf.subarray(entry.offset,entry.offset+entry.size).toString('hex')
   for(const mobile of [false,true]){
-    const {w,q,d,until,start,close}=await prepareHomeDom(JSDOM)
+    const {w,q,d,until,startLive,close}=await prepareHomeDom(JSDOM)
     const media=w.matchMedia
     w.matchMedia=query=>query==='(max-width: 640px)'?{...media(query),matches:mobile}:media(query)
     w.openDaemon=async(signal,publish)=>{
@@ -102,7 +102,7 @@ test('only opened star cards mount, with working links, Escape and mobile backdr
       return {pid:24,signal,frameHex:pageHex,close(){}}
     }
     try{
-      start()
+      await startLive()
       await until(()=>q('[data-site-source="frame"]')&&q('[data-site-star="projects"]'))
       const visible=()=>q(mobile?'.star-card-mobile[data-open="true"]':'.star-card[data-open="true"]')
       const star=q('[data-site-star="projects"]')

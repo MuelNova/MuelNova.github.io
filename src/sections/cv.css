@@ -1,0 +1,156 @@
+#cv {
+  max-width: 54rem;
+  container-type: inline-size;
+}
+
+#cv [data-has-action] {
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+}
+#cv-title {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
+
+#cv .cv-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 2.75rem;
+  margin-inline-start: auto;
+  padding: .7rem 1.1rem;
+  border-radius: .2rem;
+  background: var(--display-ink);
+  color: var(--paper);
+  font: 700 .95rem/1.4 var(--font-body);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.cv-download span {
+  font: 500 1.1rem/1 var(--font-mono);
+}
+#cv .cv-download:is(:hover, :focus-visible) { background: var(--accent); }
+
+#cv .term {
+  --cv-gutter: clamp(.75rem, 3.5cqi, 1.75rem);
+  border-width: 1px 0;
+  border-color: var(--hairline);
+  border-radius: 0;
+  background: var(--paper-2);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.cv-controls, .cv-source-actions, .cv-command {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cv-controls {
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding-inline: var(--cv-gutter);
+  border-bottom: 1px solid var(--hairline);
+}
+#cv .term-tabs {
+  gap: clamp(.75rem, 3.4cqi, 1.6rem);
+  padding: 0;
+}
+#cv .term-tab {
+  min-height: 3rem;
+  padding: .55rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--t2);
+  font: 700 clamp(.84rem, 2.2cqi, 1rem)/1.45 var(--font-body);
+}
+#cv .term-tab:where(#cv-tab-pdf) {
+  color: var(--t3);
+  font: 400 .76rem/1.5 var(--font-mono);
+}
+#cv .term-tab:is(:hover, :focus-visible) { color: var(--accent); }
+#cv .term-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); }
+.cv-source-actions { gap: 1rem; min-height: 2.75rem; }
+.cv-raw { padding-block: .6rem; color: var(--t2); font: 400 .77rem/1.6 var(--font-mono); }
+.cv-raw:is(:hover, :focus-visible) { text-decoration: underline; }
+
+#cv .term-body {
+  padding: 0 var(--cv-gutter) 1.25rem;
+  font-size: clamp(.77rem, 1.78cqi, .86rem);
+  line-height: 1.65;
+}
+#cv .term-body:focus-visible, #cv .term-tab:focus-visible { outline-offset: -2px; }
+.cv-command {
+  justify-content: space-between;
+  gap: .4rem;
+  padding-block: .5rem;
+  margin-bottom: .6rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.cv-command p { color: var(--ink); overflow-wrap: anywhere; }
+.cv-command p > span { color: var(--sig); }
+#cv .term-copy {
+  min-height: 2.4rem;
+  padding: .3rem 0;
+  border: 0;
+  color: var(--t2);
+  font-size: .76rem;
+}
+#cv .term-copy:is(:hover, :focus-visible, [data-copied="true"]) {
+  color: var(--accent);
+  background: none;
+}
+#cv .cv-copy { min-width: 12ch; justify-content: end; }
+
+#cv .term-body pre {
+  container-type: inline-size;
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#cv .cv-ascii {
+  white-space: pre;
+  font-size: min(1em, 2cqi);
+  line-height: 1.25;
+}
+.cv-pdf-command { margin-block-start: .8rem; color: var(--t2); }
+
+.cv-more summary {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-height: 3rem;
+  margin-top: .65rem;
+  color: var(--accent);
+  font: 500 .83rem/1.5 var(--font-mono);
+  cursor: pointer;
+  list-style: none;
+  scroll-margin-top: calc(var(--nav-h) + 1rem);
+}
+.cv-more summary::before, .cv-more summary::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hairline);
+}
+.cv-more summary:is(:focus-visible, :hover) { color: var(--ink); }
+.cv-more summary::-webkit-details-marker { display: none; }
+.cv-more[open] .cv-expand,
+.cv-more:not([open]) .cv-collapse { display: none; }
+
+@container (max-width: 38rem) {
+  .cv-transcript .term-out-line:not(.cv-ascii) { white-space: normal; }
+}
+
+/* Paint immediately for staged/debug views, which do not run reveal observers. */
+#cv .term-out-line { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="on"] #cv.in-view .term-out-line {
+    animation: term-line-in .24s var(--ease-out) var(--cv-delay, 0ms) backwards;
+  }
+  html[data-motion="on"] #cv .cv-more .term-out-line { animation-delay: 0ms; }
+}

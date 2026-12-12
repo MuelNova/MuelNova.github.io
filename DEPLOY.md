@@ -13,15 +13,17 @@ cd worker
 npx wrangler deploy
 ```
 
-Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。普通访问先显示静态首页，再在支持 JSPI 的环境中启动标签页自己的 Linux 和 `/var/www/zm.md`。Vite 在生产构建开始时校验 Pwndbg 运行时，缺失时从锁定的官方版本生成。构建结束前还会校验 `dist/lab/gdb-runtime/` 中的清单和引用的资源。`build:release` 先构建站点，再运行串行的 `test:linux:required`。发布检查会在 Linux 中运行随站点分发的 `public/lab/zm.md`，核对首次绘制的 24 次分段更新和重绘前后的两帧。它也会测试首页 Pwndbg、`/debug` 和 `/remix` 的客体功能。
+Unkernel 使用锁文件中的固定版本。`npm ci` 完成时、启动开发服务器前和构建前都会准备 Linux 资源，缺包或缺少内核文件会使相应步骤失败。首次普通访问直接显示静态首页，控制台按需启动这个标签页的 Linux 和 `/var/www/zm.md`，需要浏览器支持 JSPI。Vite 在生产构建开始时校验 Pwndbg 运行时，缺失时从锁定的官方版本生成。构建结束前还会校验 `dist/lab/gdb-runtime/` 中的清单和引用的资源。`build:release` 先构建站点，再运行串行的 `test:linux:required`。发布检查会在 Linux 中运行随站点分发的 `public/lab/zm.md`，核对首次绘制的 24 次分段更新和重绘前后的两帧。它也会测试首页 Pwndbg、`/debug` 和 `/remix` 的客体功能。
 
 ### Workers Builds
+
+从仓库根目录构建。Build command 填 `npm run build:release`，Deploy command 填 `npx wrangler deploy --config worker/wrangler.toml`。根目录的 `.node-version` 声明构建和 Linux 测试使用的 Node 版本。单独运行 `npm run build` 也会准备发布所需的 Pwndbg 文件。
 
 仅在受信任的生产分支构建中，把原密钥（64 个十六进制字符）设为 **Build secret** `ZM_STAR_KEY`。不要用 `VITE_` 前缀、Worker 运行时密钥或把它提供给外部 PR 的构建。设置了 `CI` 时加解密工具不读本地密钥文件。
 
 `npm run build:release` 依次校验加密资源、构建站点、核对 `dist/assets/` 中的 JS 是否包含预期数据且没有明文密钥，再运行 Linux 集成检查。任一步失败均停止发布。没有密钥时，`npm run build` 可复用已有 ELF 做普通预览，不要用它替代生产构建。
 
-从仓库根目录构建。Build command 填 `npm run build:release`，Deploy command 填 `npx wrangler deploy --config worker/wrangler.toml`。根目录的 `.node-version` 声明构建和 Linux 测试使用的 Node 版本。单独运行 `npm run build` 也会准备发布所需的 Pwndbg 文件。
+保留 npm 的开发依赖。Vite 会根据 `src/data/content.ts` 生成 `cv.txt`、`cv.md` 和 `cv.pdf`，并在构建结束时逐一核对 `dist/` 中的文件。无需提交这三份简历，也不用在 Workers Builds 另装字体或 ReportLab。若要发布自定义 PDF，在构建前将它放到构建机的 `public/cv.pdf`。
 
 部署完成后，请求 `/lab/gdb-runtime/manifest.json` 并检查返回的 JSON。静态资产缺失时 SPA 可能返回 HTTP 200 和首页 HTML。下面的命令会检查实际响应内容。
 
@@ -31,9 +33,9 @@ curl -fsS https://zm.md/lab/gdb-runtime/manifest.json | python3 -c 'import json,
 
 ### 新旧运行时的发布
 
-普通首页使用 `/lab/runtime/` 下的 SDK 和内核，以及 `/lab/zm.md` 与 `/lab/zm.c`。在静态服务器上将 `zm.md` 作为二进制文件原样返回，响应类型为 `application/octet-stream`。`zm.c` 使用 `text/plain`。Cloudflare 的规则在 [public/_headers](./public/_headers)。两份文件需要一起更新，以确保 GDB 的源码行与指令匹配。
+启动首页的 Linux 客体时才使用 `/lab/runtime/` 下的 SDK 和内核，以及 `/lab/zm.md` 与 `/lab/zm.c`。在静态服务器上将 `zm.md` 作为二进制文件原样返回，响应类型为 `application/octet-stream`。`zm.c` 使用 `text/plain`。Cloudflare 的规则在 [public/_headers](./public/_headers)。两份文件需要一起更新，以确保 GDB 的源码行与指令匹配。
 
-网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。可见标签页打开控制台就会开始准备，首页首帧已经发布且过去成功使用过调试器的浏览器也会在空闲时准备。当前 v1 清单带有 `indexed` 字段，指向压缩索引。网页使用与前端构建指纹匹配的 `startup.packs`，按清单下载和校验压缩的数据页。访客通过只读的 `/opt/pwndbg` 挂载读取文件，宿主按需解压。调试命令首次访问启动页之外的数据时，网页从原始索引块读取。清单每次重新验证，`indexed/` 下按内容寻址的文件可长期缓存。发布时一起提供清单和它引用的全部文件。
+网页在首次准备 Pwndbg 时读取 `/lab/gdb-runtime/manifest.json`。当前 v1 清单带有 `indexed` 字段，指向压缩索引。网页使用与前端构建指纹匹配的 `startup.packs`，按清单下载和校验压缩的数据页。访客通过只读的 `/opt/pwndbg` 挂载读取文件，宿主按需解压。调试命令首次访问启动页之外的数据时，网页从原始索引块读取。清单每次重新验证，`indexed/` 下按内容寻址的文件可长期缓存。发布时一起提供清单和它引用的全部文件。
 
 旧的 v1 清单没有 `indexed` 字段，网页仍可下载和校验它列出的 `part-*.bin`，再在访客内解包。已有旧版 `public/lab/gdb-runtime/manifest.json` 和匹配的 `root.tar.gz` 时，可以直接运行以下命令生成索引和块，无需重新下载上游包。
 
@@ -70,9 +72,11 @@ ZM_PWNDBG_RUNTIME=overlay ZM_PWNDBG_METRICS=/tmp/zm-pwndbg-overlay.json npm run 
 
 ### 预热和首次提示符
 
-在没有调试使用记录的新浏览器中，仅浏览首页不会启动 GDB。打开控制台后，首页首帧一旦就绪，便会在同一 Linux 中启动 GDB 并导入 Pwndbg。期间首页照常绘制，`TracerPid` 保持为 0。只有在前台执行 `debugger` 或 `debugger -S` 才会附加或重启目标。若命令遇上尚未完成的预热，会等待同一个 GDB。首次显示 `pwndbg>` 时插件和目标都已就绪，可以直接执行 `context regs`。
+首次访问时，仅阅读和跳转章节不会加载 Linux。鼠标在 **Open Console** 停留 200 ms 或键盘聚焦可提前启动 Linux；直接点击也能启动。仅使用 shell 不触发 Pwndbg 下载。选择 **Debug this page** 或 Actions 中的调试入口会预填命令，并可预热 Pwndbg。只有提交命令才会附加或重启目标。启动时面板区分文件、初始化和连接阶段，文件达到 100% 不表示已经可输入。
 
-成功停到目标并进入提示符后，网页会在本地记下一个使用标记。以后的访问可在可见标签页首帧后的空闲时段预热。标记不包含 PID、命令或页面改动。若浏览器禁用本地存储，打开控制台仍能触发预热。需要用户选择 portable 归档的离线启动器跳过预热，直到提交调试命令才请求文件。前台启动失败可展开 **Boot log**，并用 **Back to shell** 回到原 shell。
+成功进入提示符后，浏览器只记下使用标记，不保存 PID、命令或页面改动。回访时可在可见标签页空闲时启动 Linux 和预热 Pwndbg。省流量模式、粗指针设备、浏览器报告的慢速连接或不超过 4 GiB 内存的设备均跳过推测加载，明确点击和提交仍然可用。单文件离线演示仍直接启动内置 Linux；需要手选归档的启动器不会提前弹出文件选择框。前台启动失败可展开 **Boot log**，并用 **Back to shell** 回到原 shell。
+
+在浏览器 Performance 的 Timings 中查看 `zm:console-open`、`zm:page-live`、`zm:shell-ready`、`zm:debug-request`、`zm:startup:*` 和 `zm:prompt-ready`。预热时页面进程可能早于点击就绪。若停在 **Starting Linux**，先查 `/lab/runtime/unkernel.wasm` 等请求；**Page live. Connecting shell** 表示首页进程已就绪，正在连接终端。这两步还没有清单请求时，不能据此判断 Pwndbg 页包失败。
 
 第一条命令测量从启动到首个提示符的耗时，以及执行调试命令时的额外读取量。后两条使用本地按需文件读取器，分别检查后台预热后的普通附加和入口暂停。
 
@@ -95,6 +99,12 @@ node experiments/gdb-runtime/check-prewarm.mjs --entry
 | 首次可输入 | 30.86–35.68 秒 | 16.65–17.17 秒 |
 | 索引和启动数据 | 43.83 MiB | 23.81 MiB |
 | 首次 `context regs` | 1.35–1.36 秒，补发 6 个请求 | 0.13–0.14 秒，0 个额外请求 |
+
+**43.83 MiB 是旧版 1 MiB 分块方案的对照值。** 当前发布清单的 23.81 MiB 只统计调试器索引和启动页包，不含 Linux 内核、SDK、站点文件、清单或后续按需读取。如果 `startup` 缺失或指纹与前端不符，而索引仍匹配内置旧版配置，客户端会改走分块路径。
+
+个别页包超时、缺失或校验失败时，只补读覆盖这些页的原始块。面板会按替换后的文件重算总量，变化时标明 **fallback blocks**。这个总量既不固定为 43.83 MiB，也不代表已传输的字节数。慢连接下，如果一个页包等待首字节满 60 秒，期间同批其他页包收到过数据，就再等最多 60 秒；整批无进展时不延长。收到首字节后仍按单个文件连续 60 秒无进展判定超时。
+
+核对当前版本时用新浏览器配置文件，Network 只筛选 `/lab/gdb-runtime/indexed/`，从首次进入调试到提示符就绪，对照 `indexed.index` 和 `startup.packs` 的 SHA-256 文件名与 `size`。当前正常冷启动为 1 个索引和 19 个页包；Cache Storage 命中时网络请求会更少。只看清单、进度条或整个标签页的流量都不能确定实际路径。
 
 在新的客体里复用持久缓存时，只请求了 16,816 字节的清单。文件在 0.28 秒就绪，提示符在 8.99 秒出现。这个测试使用本地缓存适配器，线上首启时间还取决于访客网络和设备。
 
@@ -122,8 +132,8 @@ curl -fsS https://zm.md/lab/gdb-runtime/manifest.json
 
 | 操作 | 预期结果 |
 | --- | --- |
-| 使用没有调试记录的浏览器，在可见标签页首次打开首页 | 可以先读默认首页。开发者工具中查看 `[data-site-source="frame"]` 的 `data-site-pid`，记录 PID。网络面板应出现内核与站点 ELF，普通浏览阶段没有 Pwndbg 清单或压缩块请求。 |
-| 点 **Open Console · zm.md** | BusyBox shell 的 `pwd` 应输出 `/root`。`ls /var/www` 应显示页面程序 `zm.md` 及源码 `zm.c`。`test -p /run/zm.md/events` 应成功。后台可以准备调试器，页面 PID 保持不变。 |
+| 使用没有调试记录的浏览器首次打开首页，只浏览正文 | `[data-site-source="static"]`，没有 PID；不触碰控制台时没有 `/lab/` 请求。 |
+| 点 **Open Console** | 页面进入 `[data-site-source="frame"]`，记录 `data-site-pid`。BusyBox shell 的 `pwd` 应输出 `/root`。`ls /var/www` 可以看到 `zm.md` 及源码 `zm.c`。仅使用 shell 不请求调试包。 |
 | 在 shell 执行 `debugger`，也可从 **Actions** 预填后执行 | 调试器显示剩余启动阶段。**Stopped** 时首个输入提示符应为 `pwndbg>`，可在 **Diagnostics** 查看启动日志。`info inferiors` 的 PID 与刚才一致。附加发生在进程当前的位置，通常正在等 FIFO。 |
 | 暂停后输入 `set var page.title = "Nova"` | GDB 读回真实内存。大标题随之更新，`x/32cb page.title` 可检查字节。**Command guide** 的建议先填入命令行，按 **Enter** 或 **Run** 才执行。 |
 | 执行 `break paint_sky` 与 `continue` | GDB 停在 `zm.c`，用 `x/32cb frame->title` 可以看到 `draw_title` 已为本轮绘制复制的标题。此时改标题只会影响下一次标题采样，改 `page.stars` 仍能影响当前这一帧。可用 `context regs` 查看寄存器。 |

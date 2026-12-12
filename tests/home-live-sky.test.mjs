@@ -28,7 +28,7 @@ const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',co
       {!quiet&&<SkyDust count={skyStarCounts(dust,stars.length).below} seed={42}/>}
     </RemixContext.Provider></MotionCtx.Provider>)
 `},bundle:true,write:false,platform:'node',format:'cjs',jsx:'automatic',
-alias:{'@':path.resolve('src')},external:['react','react-dom','react-dom/server','react/jsx-runtime'],loader:{'.css':'empty'}})
+alias:{'@':path.resolve('src')},external:['react','react-dom','react-dom/server','react/jsx-runtime'],loader:{'.css':'empty','.md':'text','.txt':'text'}})
 const require=createRequire(import.meta.url),mod={exports:{}}
 new Function('module','exports','require',outputFiles[0].text)(mod,mod.exports,require)
 const {paint}=mod.exports

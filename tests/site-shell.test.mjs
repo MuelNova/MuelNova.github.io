@@ -83,6 +83,11 @@ test('actual site BusyBox preserves PID, cwd and exports, handles heredoc and in
     try{
       sh=await openSiteShell(daemon,life.signal,{output(t){buffer+=t},ready(){ready++},ended(e){ended=true;reason=e}})
       const step=async input=>{const before=ready;await sh.send(input);await until(()=>ready>before)}
+      assert.ok((await sh.complete('debu')).includes('debugger'))
+      assert.ok((await sh.complete('pri')).includes('printf'))
+      assert.ok((await sh.complete('cd /var/w')).includes('cd /var/www/'))
+      assert.ok((await sh.complete('cat /var/www/zm.')).includes('cat /var/www/zm.c'))
+      assert.equal(ready,1,'completing a draft never submits a line')
       await step('test -x /var/www/zm.md && test -r /var/www/zm.c && test -p /run/zm.md/events && pwd')
       assert.ok(buffer.includes('\r\n/root\r\n'),'the new PTY starts in /root and the site files remain separate')
       const home=await daemon.vm.exec('/bin/sh',['-c','cd / && printf "%s" ~'])
@@ -90,6 +95,8 @@ test('actual site BusyBox preserves PID, cwd and exports, handles heredoc and in
       await step('printf "SHELL_HOME=%s\\n" "$HOME"')
       assert.ok(buffer.includes('\r\nSHELL_HOME='+home.stdout+'\r\n'))
       await step("cd /tmp; export ZM_SITE_SHELL=kept; printf 'PID=%s\\n' \"$$\"")
+      await step("touch 'my draft'")
+      assert.deepEqual(await sh.complete('cat my'),['cat my\\ draft'])
       const pid=/\r?\nPID=(\d+)\r?\n/.exec(buffer)?.[1]
       assert.ok(pid);assert.notEqual(pid,String(daemon.pid))
       await step("printf 'STATE=%s:%s:%s\\n' \"$ZM_SITE_SHELL\" \"$PWD\" \"$$\"")

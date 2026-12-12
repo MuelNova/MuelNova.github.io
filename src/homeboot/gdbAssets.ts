@@ -23,16 +23,22 @@ async function getLab(path:string,abort:AbortSignal,immutable=false){
   if(!r.ok || r.headers.get('content-type')?.includes('text/html'))throw Error(path.includes('gdb-runtime')?'Pwndbg is missing from this build.':'Could not load '+path+'.')
   return r
 }
-// Limit a stalled request while allowing a slow connection to keep making progress.
-async function readRuntimeFile(path:string, signal:AbortSignal, size?:number, onBytes?:(received:number)=>void){
+// A busy connection may queue one pack behind its siblings. Allow one more
+// interval for the first byte only if another pack actually made progress.
+type PackBatch = {updates:number}
+async function readRuntimeFile(path:string, signal:AbortSignal, size?:number, onBytes?:(received:number)=>void, batch?:PackBatch){
   const timeout=new AbortController()
   const active=AbortSignal.any([signal,timeout.signal])
+  const initialUpdates=batch?.updates
   let timer:ReturnType<typeof setTimeout>|undefined
-  function keepAlive(){
+  function keepAlive(firstByte=false){
     clearTimeout(timer)
-    timer=setTimeout(()=>timeout.abort(Error('Pwndbg download stalled. Please retry.')),60_000)
+    timer=setTimeout(()=>{
+      if(firstByte&&batch&&batch.updates!==initialUpdates)return keepAlive()
+      timeout.abort(Error('Pwndbg download stalled. Please retry.'))
+    },60_000)
   }
-  keepAlive()
+  keepAlive(true)
   try{
     const response=await getLab('gdb-runtime/'+path,active,path.startsWith('indexed/'))
     if(!response.body)throw Error('Empty Pwndbg file: '+path)
@@ -46,6 +52,7 @@ async function readRuntimeFile(path:string, signal:AbortSignal, size?:number, on
         if(done)break
         if(!value.length)continue
         keepAlive()
+        if(batch)batch.updates++
         if(buffer){
           if(received+value.length>buffer.length)throw Error('Pwndbg blob size mismatch.')
           buffer.set(value,received)
@@ -92,10 +99,19 @@ export async function loadGdbAssets(signal:AbortSignal,report?:Report,resident?:
     if(m.version===1&&m.indexed){
       report?.({stage:'download',detail:'Reading runtime index'})
       const startup=await trustedStartup(m.startup)
-      const onProgress=(progress:Pick<StartupUpdate,'loadedBytes'|'totalBytes'|'persistentBytesRead'>)=>
-        report?.({stage:'download',detail:'Loading Pwndbg startup files',...progress})
+      const batch:PackBatch={updates:0}
+      const packs=new Set(startup?.packs.map(pack=>pack.sha256))
+      let plannedBytes:number|undefined
+      const onProgress=(progress:Pick<StartupUpdate,'loadedBytes'|'totalBytes'|'persistentBytesRead'>)=>{
+        plannedBytes??=progress.totalBytes
+        // Only replacement blocks can change the total after the first report.
+        const detail=progress.totalBytes!==plannedBytes
+          ?'Loading startup files with fallback blocks':'Loading Pwndbg startup files'
+        report?.({stage:'download',detail,...progress})
+      }
       return openIndexedRuntime(m.indexed,
-        (blob,abort,onBytes)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size,onBytes),
+        (blob,abort,onBytes)=>readRuntimeFile('indexed/'+blob.sha256+'.gz.bin',abort,blob.size,onBytes,
+          packs.has(blob.sha256)?batch:undefined),
         signal,{
           blobCache:browserBlobCache(m.indexed.index?.sha256),
           startup,prepareStartupPages:startup?{overlap:true,onProgress}:undefined,

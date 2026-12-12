@@ -19,14 +19,19 @@ html:has([data-debugging]) {scroll-snap-type:none!important;scroll-behavior:auto
   #site-debug-panel {max-height:43svh;}
 }
 .sky-debug-commands {position:absolute;z-index:36;right:clamp(1rem,4vw,4rem);bottom:max(1.5rem,env(safe-area-inset-bottom));font:500 .8rem/1.5 var(--font-mono,monospace);}
-.site-process-status {display:block;color:var(--t1);text-align:right;text-shadow:0 1px 4px #08070c;}
-.sky-debug-commands>div {display:flex;gap:.35rem;margin-top:.2rem;}
-.sky-debug-commands button {position:static;transform:none;white-space:nowrap;padding:.43rem .78rem;border:1px solid #74818f;border-radius:2rem;background:#151323ed;color:#dcf9ff;font:inherit;}
+.site-process-status {font-size:.7rem;color:#a7f2cf;padding-left:.65rem;border-left:1px solid #ffffff35;}
+.console-symbol {color:var(--cyan);font-weight:700;}
+.sky-debug-commands button {position:static;transform:none;white-space:nowrap;min-height:2.65rem;padding:.43rem .9rem;border:1px solid #a4d8ff60;border-radius:2rem;background:#151323ed;color:#dcf9ff;font:inherit;transition:border-color .2s;}
 .sky-debug-commands button:is(:hover,:focus-visible){border-color:var(--cyan);color:white;}
-@media(max-width:620px){
+#console-tip {position:absolute;bottom:calc(100% + .65rem);right:0;max-width:calc(100vw - 2rem);width:15rem;color:var(--t1);background:#151323f7;border:1px solid var(--line);border-radius:.65rem;padding:.65rem .85rem;opacity:0;transform:translateY(.35rem);transition:opacity .18s,transform .18s;}
+.sky-lab-link:focus-visible + #console-tip {opacity:1;transform:none;}
+@media(hover:hover) {
+  .sky-lab-link:hover + #console-tip {opacity:1;transform:none;}
+}
+@media(max-width:700px){
   .sky-debug-commands {right:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(50%);}
   #sky .sky-scroll-hint {width:min(90%,26rem);bottom:calc(max(1rem,env(safe-area-inset-bottom)) + 3.2rem);}
-  .site-process-status {text-align:center;}
+  #console-tip {right:50%;translate:50% 0;}
 }
 .site-debug-dock[hidden] {display:none;}
 .site-console-controls {display:flex;align-items:center;gap:.35rem;}

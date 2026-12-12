@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {useSiteContent} from "@/homeboot/useSiteContent";
 import {safeProjectUrl} from "@/homeboot/siteFrame";
-import { nav as baseNav, profile as baseProfile } from "@/data/content";
+import { navigation, profile as baseProfile } from "@/data/content";
 import { useMotion } from "@/hooks/useMotion";
 
-const NAV_IDS = baseNav.map((n) => n.id);
+const NAV_IDS = navigation().map((n) => n.id);
 /** 标签里手写的 ✦ 由星标组件接管，避免重复 */
 const clean = (label: string) => label.replace(/^✦\s*/, "");
 
@@ -59,10 +59,12 @@ function StarMark({ active }: { active?: boolean }) {
 }
 
 export default function Nav() {
-  const page=useSiteContent(),nav=baseNav.map((n,i)=>({...n,label:page?.navLabels?.[i]??n.label}));
+  const page=useSiteContent(),nav=navigation(page?.navLabels);
   const github=safeProjectUrl((page?.profile??baseProfile).github);
   const { motionOn, toggle } = useMotion();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const active = useScrollSpy();
   const overSky = useOverSky();
 
@@ -75,30 +77,45 @@ export default function Nav() {
   const prevRects = useRef<DOMRect[] | null>(null);
   const flips = useRef(new Set<Animation>());
 
+  useLayoutEffect(() => {
+    if (!motionOn) return;
+    const running = flips.current;
+    const reset = () => {
+      running.forEach(animation => animation.cancel());
+      running.clear();
+      prevRects.current = null;
+    };
+    window.addEventListener("resize", reset);
+    return () => {
+      window.removeEventListener("resize", reset);
+      reset();
+    };
+  }, [motionOn]);
+
   // 无依赖数组：每次提交都跑。空闲（无在途 FLIP）时持续记录真实排布，
   // 滚动侦查重渲染、窗口 resize、字体晚载造成的位移都被自然吸收。
   useLayoutEffect(() => {
     const el = shellRef.current;
-    if (!el) return;
-    const kids = Array.from(el.children) as HTMLElement[];
     const flipping = prevOver.current !== overSky;
     prevOver.current = overSky;
+    if (!el || !motionOn || typeof el.animate !== "function") return;
+    const kids = Array.from(el.children) as HTMLElement[];
     if (!flipping) {
       if (flips.current.size === 0) prevRects.current = kids.map((k) => k.getBoundingClientRect());
       return;
     }
     // 视觉位置含在途 FLIP 的位移；先取消，量到的才是新布局的真实位置。
     // 只取消自己建的动画（getAnimations 会误伤子项自身的 hover/颜色过渡）
-    const visual = kids.map((k) => k.getBoundingClientRect());
+    const visual = flips.current.size ? kids.map((k) => k.getBoundingClientRect()) : null;
     flips.current.forEach((a) => a.cancel());
+    flips.current.clear();
     const base = kids.map((k) => k.getBoundingClientRect());
     const prev = prevRects.current;
     prevRects.current = base;
-    if (!motionOn) return;
     kids.forEach((k, i) => {
       // 优先从被打断的可视位置接起；否则从上一布局滑来
-      let dx = visual[i].left - base[i].left;
-      let dy = visual[i].top - base[i].top;
+      let dx = visual ? visual[i].left - base[i].left : 0;
+      let dy = visual ? visual[i].top - base[i].top : 0;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && prev) {
         dx = prev[i].left - base[i].left;
         dy = prev[i].top - base[i].top;
@@ -114,18 +131,68 @@ export default function Nav() {
     });
   });
 
-  // 全屏菜单打开时：Esc 关闭 + 锁背景滚动
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("keydown", onKey);
+  // 仅取消菜单时回到按钮；页内链接的焦点交给目标章节。
+  const dismiss = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const trigger = triggerRef.current;
+    const close = menu?.querySelector("button");
+    if (!open || !menu || !trigger || !close) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+      } else if (e.key === "Tab") {
+        // An invalid guest GitHub URL has no href and isn't a tab stop.
+        const links = menu.querySelectorAll<HTMLAnchorElement>("a[href]");
+        const last = links[links.length - 1] ?? close;
+        if (!menu.contains(document.activeElement) || document.activeElement === (e.shiftKey ? close : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : close).focus();
+        }
+      }
+    };
+    let focusFrame = 0;
+    const keepFocus = () => {
+      if (menu.contains(document.activeElement)) return;
+      // A section click can focus its heading before React unmounts the menu.
+      cancelAnimationFrame(focusFrame);
+      focusFrame = requestAnimationFrame(() => {
+        if (!menu.contains(document.activeElement)) close.focus();
+      });
+    };
+    const closeIfDesktop = () => {
+      // Remix can keep the compact layout even on a wide viewport.
+      if (window.getComputedStyle(trigger).display !== "none") return;
+      setOpen(false);
+      shellRef.current?.querySelector<HTMLAnchorElement>("ul a[aria-current]")?.focus({ preventScroll: true });
+    };
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    close.focus({ preventScroll: true });
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", keepFocus);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(closeIfDesktop) : null;
+    observer?.observe(trigger);
+    window.addEventListener("resize", closeIfDesktop);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", keepFocus);
+      cancelAnimationFrame(focusFrame);
+      observer?.disconnect();
+      window.removeEventListener("resize", closeIfDesktop);
       document.body.style.overflow = prev;
     };
-  }, [open]);
+  }, [open, dismiss]);
+
+  const itemAnimation = (index: number) => motionOn
+    ? `pop-in .6s var(--ease-pop) both ${0.08 + index * 0.05}s`
+    : "none";
 
   return (
     <header className="fixed inset-x-0 top-0 z-50">
@@ -135,7 +202,7 @@ export default function Nav() {
         className={
           overSky
             ? "nav-shell nav-over-sky mx-3 flex items-center justify-between gap-3 rounded-full border px-4 sm:mx-5"
-            : "nav-shell mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-center justify-between gap-4 rounded-full border px-4"
+            : "nav-shell mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center justify-between gap-4 rounded-full border px-4"
         }
         style={
           overSky
@@ -152,30 +219,31 @@ export default function Nav() {
         }
       >
         {/* 词标：zm✦md，句点换成一颗明灭的小星 */}
-        <a href="#sky" aria-label="zm.md" className="text-chroma flex items-center font-pixel text-lg tracking-wider" style={{ color: "var(--pink)" }}>
+        <a href="#sky" aria-label="zm.md" className="text-chroma flex shrink-0 items-center font-pixel text-lg tracking-wider" style={{ color: "var(--pink)" }}>
           zm<span aria-hidden="true" className="sparkle anim-twinkle mx-[2px] inline-block h-2.5 w-2.5" style={{ background: "var(--cyan)" }} />md
         </a>
 
-        <ul className="hidden items-center gap-0.5 md:flex">
+        <ul className="hidden min-w-0 !flex-nowrap items-center gap-0.5 lg:flex">
           {nav.map((n) => (
-            <li key={n.id}>
+            <li key={n.id} className="min-w-0">
               <a
                 href={`#${n.id}`}
+                title={clean(n.label)}
                 aria-current={active === n.id ? "location" : undefined}
-                className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm transition-colors"
+                className="flex items-center gap-1.5 rounded-full px-1.5 py-1.5 text-sm transition-colors xl:px-2.5"
                 style={{
                   color: active === n.id ? "var(--ink)" : "var(--muted)",
                   textShadow: active === n.id ? "0 0 14px rgba(255,110,199,.6)" : undefined,
                 }}
               >
                 <StarMark active={active === n.id} />
-                {clean(n.label)}
+                <span className="truncate">{clean(n.label)}</span>
               </a>
             </li>
           ))}
         </ul>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             onClick={toggle}
             aria-pressed={motionOn}
@@ -189,7 +257,7 @@ export default function Nav() {
               )}
               <span aria-hidden="true" className="text-[10px] leading-none">{motionOn ? "✦" : "✧"}</span>
             </span>
-            {motionOn ? "motion" : "still"}
+            <span aria-hidden="true">{motionOn ? "motion" : "still"}</span>
             <span className="sr-only">Toggle motion</span>
           </button>
           <a
@@ -202,8 +270,10 @@ export default function Nav() {
             github ↗
           </a>
           <button
-            className="rounded-full px-3 py-1.5 text-sm transition hover:bg-white/5 md:hidden"
+            ref={triggerRef}
+            className="rounded-full px-3 py-1.5 text-sm transition hover:bg-white/5 lg:hidden"
             style={{ color: "var(--ink)" }}
+            aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls="mobile-nav"
             onClick={() => setOpen((v) => !v)}
@@ -216,20 +286,20 @@ export default function Nav() {
 
       {/* 移动端全屏星空菜单：项随星标错峰弹入 */}
       {open && (
-        <div id="mobile-nav" role="dialog" aria-modal="true" aria-label="Navigation menu" className="fixed inset-0 z-[60] flex flex-col md:hidden" style={{ background: "linear-gradient(180deg, #150c26 0%, var(--bg) 70%)" }}>
+        <div ref={menuRef} id="mobile-nav" role="dialog" aria-modal="true" aria-label="Navigation menu" className="fixed inset-0 z-[60] flex flex-col overflow-x-hidden overflow-y-auto overscroll-contain lg:hidden" style={{ background: "linear-gradient(180deg, #150c26 0%, var(--bg) 70%)" }}>
           <div aria-hidden="true" className="texture-dots pointer-events-none absolute inset-0 opacity-40" />
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full" style={{ background: "radial-gradient(circle, rgba(255,230,180,.28), transparent 70%)" }} />
           <button
             className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full border text-base backdrop-blur-sm"
             style={{ color: "var(--ink)", borderColor: "var(--line)", background: "rgba(11,7,19,.55)" }}
             aria-label="Close menu"
-            onClick={() => setOpen(false)}
+            onClick={dismiss}
           >
             ✕
           </button>
-          <ul className="relative flex flex-1 flex-col items-center justify-center gap-7">
+          <ul className="relative flex grow flex-col items-center justify-center gap-7 px-5 py-16">
             {nav.map((n, i) => (
-              <li key={n.id} style={{ animation: `pop-in .6s var(--ease-pop) both ${0.08 + i * 0.05}s` }}>
+              <li key={n.id} className="max-w-full [overflow-wrap:anywhere]" style={{ animation: itemAnimation(i) }}>
                 <a
                   href={`#${n.id}`}
                   onClick={() => setOpen(false)}
@@ -242,8 +312,8 @@ export default function Nav() {
                 </a>
               </li>
             ))}
-            <li style={{ animation: `pop-in .6s var(--ease-pop) both ${0.08 + nav.length * 0.05}s` }}>
-              <a data-profile-link="github" href={github} target="_blank" rel="noreferrer" className="font-mono text-sm" style={{ color: "var(--cyan)" }}>
+            <li style={{ animation: itemAnimation(nav.length) }}>
+              <a data-profile-link="github" href={github} onClick={github ? dismiss : undefined} target="_blank" rel="noreferrer" className="font-mono text-sm" style={{ color: "var(--cyan)" }}>
                 github ↗
               </a>
             </li>

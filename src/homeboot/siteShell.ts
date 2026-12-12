@@ -3,10 +3,11 @@
 import type {KernelHandle,Pty} from 'unkernel'
 import type {SiteDaemon} from './siteDaemon.ts'
 import {bounded} from '../lib/guestRuntime.ts'
+import {completeShell} from './shellCompletion.ts'
 
 type Terminal=Pick<Pty,'output'|'write'|'close'|'ended'>
 export type SiteShellEvents={output(text:string):void;ready():void;ended(error?:Error):void}
-export type SiteShell={send(line:string):Promise<void>;interrupt():void;close():void}
+export type SiteShell={send(line:string):Promise<void>;complete(prefix:string):Promise<string[]>;interrupt():void;close():void}
 const asError=(e:unknown)=>e instanceof Error?e:Error(String(e))
 
 export async function openSiteShell(daemon:SiteDaemon,external:AbortSignal,events:SiteShellEvents):Promise<SiteShell>{
@@ -74,6 +75,7 @@ export async function openSiteShell(daemon:SiteDaemon,external:AbortSignal,event
     },e=>finish(asError(e),true))
     await bounded(first,signal,30_000,'BusyBox did not report its primary prompt.')
     return {
+      complete:prefix=>closed?Promise.resolve([]):completeShell(vm,child.pid,prefix),
       async send(line){
         if(closed)throw Error('Shell closed.')
         // No command wrapper or host side interpolation. The PTY receives the

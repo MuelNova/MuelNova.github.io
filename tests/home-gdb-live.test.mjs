@@ -315,6 +315,11 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await stop(() => /GNU gdb[^\n]*\d+\.\d+/i.test(recent(start)), 'Reading the GDB version from the initialized Pwndbg prompt')
     metrics.firstResponse = {command:'show version', requestToOutputMs:Math.round(performance.now()-versionStart), fromLaunchMs:elapsed()}
     start = [...state.log]
+    for(const [prefix,expected] of [['brea','break'],['break draw_tit','break draw_title'],['p page.sta','p page.stars'],['set var page.sta','set var page.stars']]){
+      const matches=await session.complete(prefix)
+      assert.ok(matches.includes(expected),JSON.stringify({prefix,matches}))
+    }
+    assert.equal(recent(start),'','completion must not execute or log a command')
     await session.command('info files')
     await stop(() => recent(start).includes('/var/www/zm.md'), 'Checking the executable path reported by GDB')
     await session.inspect('&page')

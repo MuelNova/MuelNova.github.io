@@ -1,0 +1,142 @@
+#journey { container-type: inline-size; }
+
+.journey-timeline {
+  --track-x: .75rem;
+  --track-y: .65rem;
+}
+
+.journey-timeline li {
+  position: relative;
+  display: grid;
+  gap: .22rem;
+  padding-inline-start: 2.25rem;
+}
+
+.journey-timeline li:not(:last-child) {
+  padding-block-end: clamp(1.5rem, 4cqi, 2rem);
+}
+
+/* Each segment ends just short of the next star, even when a role wraps. */
+.journey-timeline li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: var(--track-x);
+  top: calc(var(--track-y) + .6rem);
+  bottom: calc(.6rem - var(--track-y));
+  width: 1px;
+  background: linear-gradient(color-mix(in srgb, var(--point) 55%, transparent), var(--hairline));
+  transform-origin: top;
+}
+
+.journey-point {
+  position: absolute;
+  left: var(--track-x);
+  top: var(--track-y);
+  translate: -50% -50%;
+  width: .76rem;
+  height: .76rem;
+  background: var(--point);
+}
+
+.journey-timeline li:first-child .journey-point {
+  width: 1.38rem;
+  height: 1.38rem;
+}
+
+.journey-timeline li:first-child::after {
+  content: "";
+  position: absolute;
+  left: var(--track-x);
+  top: var(--track-y);
+  translate: -50% -50%;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid color-mix(in srgb, var(--point) 40%, transparent);
+  border-radius: 50%;
+}
+
+.journey-timeline li > *, .journey-interests article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.journey-date {
+  color: var(--t2);
+  font: 400 .81rem/1.6 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-role {
+  color: var(--t1);
+  font: 500 clamp(1.05rem, 2.1cqi, 1.2rem)/1.4 var(--font-body);
+}
+
+.journey-timeline li:first-child .journey-date { color: var(--point); }
+.journey-timeline li:first-child .journey-role { font-weight: 700; color: var(--display-ink); }
+
+.journey-place, .journey-interests p {
+  color: var(--t2);
+  font: 500 1rem/1.6 var(--font-prose);
+  text-wrap: pretty;
+}
+
+.journey-interests {
+  display: grid;
+  gap: 1.25rem 1.75rem;
+  margin-top: clamp(2rem, 6cqi, 3.5rem);
+}
+
+.journey-interests article {
+  border-top: 1px solid var(--hairline);
+  padding-top: 1rem;
+}
+
+.journey-interests h3 {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+  margin-bottom: .5rem;
+  color: var(--display-ink);
+  font: 630 clamp(1.18rem, 2.35cqi, 1.4rem)/1.35 var(--font-prose);
+}
+
+.journey-interests h3 span {
+  flex: none;
+  font: .8rem/1 var(--font-mono);
+}
+
+@container (min-width: 35rem) {
+  .journey-timeline {
+    --track-x: 10rem;
+    --track-y: .83rem;
+  }
+  .journey-timeline li {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    column-gap: 3rem;
+    align-items: baseline;
+    padding-inline-start: 0;
+  }
+  .journey-date { text-align: end; }
+  .journey-place { grid-column: 2; }
+}
+
+@container (min-width: 45rem) {
+  .journey-timeline li {
+    grid-template-columns: 8.5rem minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .journey-place { grid-column: 3; }
+  .journey-interests {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="on"] #journey.in-view .journey-point {
+    animation: journey-light .32s var(--ease-out) calc(.12s + var(--step) * .14s) backwards;
+  }
+  html[data-motion="on"] #journey.in-view .journey-timeline li:not(:last-child)::before {
+    animation: journey-trace .24s var(--ease-out) calc(.19s + var(--step) * .14s) backwards;
+  }
+}
+@keyframes journey-trace { from { transform: scaleY(0); } }
+@keyframes journey-light { from { transform: scale(.25); opacity: 0; } }

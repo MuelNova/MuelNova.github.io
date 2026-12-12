@@ -13,6 +13,11 @@ dist-ssr
 .wrangler
 *.local
 
+# Published by the Vite content plugin
+/public/cv.txt
+/public/cv.md
+/public/cv.pdf
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

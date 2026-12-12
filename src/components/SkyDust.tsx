@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { trackScrollProgress } from "@/hooks/scrollProgress";
 import { freshSeed, mulberry32 } from "@/data/skyLayout";
 import { useMotion } from "@/hooks/useMotion";
+import "./skyDust.css";
 
 /**
  * SkyDust —— 下半页的全局星野：同一片天往深处走。
@@ -69,12 +70,39 @@ export default function SkyDust({count,seed}:{count:number;seed?:number}) {
   useEffect(() => {
     const layer = ref.current;
     if (!motionOn || !hasDust || !layer) return;
-    const stop = trackScrollProgress(layer, "body", progress => {
+    const draw = (progress: number) => {
       layer.style.setProperty("--dust-far-y", `${-5 * progress}%`);
       layer.style.setProperty("--dust-near-y", `${-12 * progress}%`);
-    });
+    };
+    let stop: (() => void) | undefined;
+    let disposed = false;
+    let inView = typeof IntersectionObserver !== "function";
+    const sync = () => {
+      const active = inView && !document.hidden;
+      layer.toggleAttribute("data-dust-active", active);
+      if (active) {
+        stop ??= trackScrollProgress(layer, "body", draw);
+      } else {
+        stop?.();
+        stop = undefined;
+      }
+    };
+    // 首屏底边与星野相接时，交集面积仍为零。等真正露出星野再启动。
+    const observer = inView ? null : new IntersectionObserver(entries => {
+      const entry = entries.at(-1);
+      if (!entry || disposed) return;
+      inView = entry.isIntersecting && entry.intersectionRatio > 0;
+      sync();
+    }, { threshold: 0.000001 });
+    observer?.observe(layer);
+    document.addEventListener("visibilitychange", sync);
+    sync();
     return () => {
-      stop();
+      disposed = true;
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+      stop?.();
+      layer.removeAttribute("data-dust-active");
       layer.style.removeProperty("--dust-far-y");
       layer.style.removeProperty("--dust-near-y");
     };
@@ -82,7 +110,7 @@ export default function SkyDust({count,seed}:{count:number;seed?:number}) {
   if(!count)return null;
 
   return (
-    <div ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+    <div ref={ref} aria-hidden="true" className="sky-dust pointer-events-none absolute inset-0 z-0 overflow-hidden">
       {/* 极光余晖（比首屏淡得多） */}
       <div
         className="anim-glow absolute -left-40 top-[12%] h-[30rem] w-[30rem] rounded-full opacity-30"
@@ -95,7 +123,7 @@ export default function SkyDust({count,seed}:{count:number;seed?:number}) {
       <DustLayer stars={far} className="dust-far opacity-70" motionOn={motionOn} />
       <DustLayer stars={near} className="dust-near opacity-80" motionOn={motionOn} />
       {/* 一颗下半页专属的流星（班次与首屏错开） */}
-      <div className="shooting-star shooting-star-b" style={{ top: "22%", left: "-10%", width: 120 }} />
+      <div className="shooting-star shooting-star-b" style={{ top: "22%" }} />
     </div>
   );
 }

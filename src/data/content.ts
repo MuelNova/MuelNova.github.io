@@ -13,10 +13,11 @@ const internship = {
   company: "Moonshot AI",
   team: "Kimi",
   role: "Reinforcement learning intern",
-  date: "May–Oct 2026",
-  focus: "cybersecurity post-training and evaluation for Kimi K3.1 Pro",
+  date: "May to Oct 2026",
+  model: "Kimi K3.1 Pro",
 };
 
+const blog = "https://nova.gal/blog/";
 export const profile = {
   name: "MuelNova",
   legalName: "Miao Zhao",
@@ -24,12 +25,11 @@ export const profile = {
   kana: "ミュエル・ノヴァ",
   displayName: "Muel Nova",
   cvTagline: "retired CTF pwner",
-  motto: "Hacking 4 fun!",
   email: "muel@nova.gal",
-  blogPublic: "https://nova.gal/blog/",
+  blogPublic: blog,
   twitter: "https://x.com/NovaNoir_",
   github: "https://github.com/MuelNova",
-  blog: "https://zm.md/", // not showing to public
+  blog,
   /** curl zm.md 拿到的纯文本简历路径（由 CF Worker 提供） */
   cvTxt: "/cv.txt",
   gpg: "6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441",
@@ -42,22 +42,24 @@ export const groups = {
   ctf: "天枢Dubhe",
 };
 export const researchGroups = `${groups.thu} @ THU · ${groups.pku} @ PKU`;
-export const ctfRole = `Former pwner for ${groups.ctf}`;
+export const ctfRole = `${groups.ctf} · pwn (retired)`;
 const workLine = `${work.role} at ${work.company}`;
 export const heroRole = `${workLine} · ${work.focus}`;
 
-export const kernelResearch = "At Tsinghua, I use Intel PT to compare Windows kernel traces.";
-const ctfResult = "First in the university division at Real World CTF in 2024.";
+export const kernelResearch = "At Tsinghua, I use Intel PT to find where two runs of the Windows kernel first take different paths.";
+export const ctfEvent = "Real World CTF 2024";
+const ctfRecord = `${groups.ctf} and PKUCC. ${ctfEvent}: 1st in the university division.`;
+const internshipFocus = `${internship.model}: post-training and evaluation on cybersecurity tasks.`;
 const education = [
-  { year: "Sep 2025–present", title: "M.S. in computer science", desc: "Peking University" },
-  { year: "Sep 2021–Jun 2025", title: "B.S. in cybersecurity", desc: "Beijing University of Posts and Telecommunications" },
+  { year: "Sep 2025 to present", title: "M.S. in computer science", desc: "Peking University" },
+  { year: "Sep 2021 to Jun 2025", title: "B.S. in cybersecurity", desc: "Beijing University of Posts and Telecommunications" },
 ];
 
 export const about = {
   paragraphs: [
-    `I'm Nova (${profile.legalName}). I work on ${work.focus} at ${work.company} while doing a master's in computer science at Peking University. ${kernelResearch}`,
-    `I spent four years solving pwn challenges with ${groups.ctf}, my CTF team at BUPT. At ${internship.company}, I worked on ${internship.focus}.`,
-    "I wrote a chat mod for co-op runs of Slay the Spire 2 and a raid simulator for FFXIV. I've also made a GlazeWM taskbar and an Obsidian template for bullet journaling. I still watch too much anime for a supposedly retired fan.",
+    `I'm ${profile.legalName}. I go by Nova, sometimes ${profile.alias}. I'm doing a master's in computer science at ${education[0].desc} and working on ${work.focus} at ${work.company}.`,
+    `I spent four years at BUPT solving pwn challenges with ${groups.ctf}. I've retired from CTF, but I still spend a lot of time in GDB. My research with ${groups.thu} at Tsinghua and ${groups.pkuDisplay} at PKU is mostly about memory safety. Lately I've been comparing Windows kernel traces with Intel PT. Before joining ${work.company}, I was an RL intern at ${internship.company}, working on ${internship.model}'s post-training and evaluation for cybersecurity tasks.`,
+    "I play FFXIV and Slay the Spire 2. At some point that turned into writing a raid simulator for one and a co-op chat mod for the other. I keep a bullet journal in Obsidian and tinker with my GlazeWM setup. I'm supposedly retired from watching anime, too. That one's going less well.",
   ],
   facts: [
     { k: "work", v: heroRole },
@@ -70,7 +72,7 @@ export const about = {
 const experience = [
   { year: "Present", title: `${work.role}, ${work.focus}`, desc: work.company },
   { year: internship.date, title: internship.role, desc: `${internship.team}, ${internship.company}` },
-  { year: "Feb 2024–present", title: "Research intern", desc: `${groups.thu}, Tsinghua University` },
+  { year: "Feb 2024 to present", title: "Research intern", desc: `${groups.thu}, Tsinghua University` },
 ];
 
 export const milestones = [
@@ -84,7 +86,7 @@ export const interests = [
   {
     icon: "✦",
     title: "Memory safety",
-    desc: "I'm interested in which bugs a mitigation catches and which ones slip through.",
+    desc: "When a mitigation stops a crash, I want to know what happened to the bug.",
     accent: "pink",
   },
   {
@@ -96,7 +98,7 @@ export const interests = [
   {
     icon: "❀",
     title: "Reverse engineering",
-    desc: "I worked on AIDA's navigation between VS Code and IDA for comparing binaries.",
+    desc: "I worked on the part of AIDA that lets you jump between VS Code and IDA when comparing binaries.",
     accent: "violet",
   },
 ] as const;
@@ -121,8 +123,9 @@ type PublishedProject = Project & {
 export const projects: PublishedProject[] = [
   {
     name: "PwNo",
-    skyDesc: "A pwntools extension with type hints",
-    desc: "A pwntools extension with type hints for pwn scripts.",
+    skyDesc: "Type hints for pwntools",
+    desc: "Type hints for pwntools, so my editor can tell me what a call returns.",
+    cvDesc: "Type hints for pwntools scripts.",
     url: "https://github.com/MuelNova/PwNo",
     lang: "Python",
     tag: "pwn · dx",
@@ -130,8 +133,9 @@ export const projects: PublishedProject[] = [
   },
   {
     name: "NoPwnDocker",
-    skyDesc: "Pwn environments for Ubuntu 16.04–24.04",
-    desc: "Docker setups for pwn on Ubuntu 16.04 through 24.04.",
+    skyDesc: "Ubuntu 16.04 through 24.04 in Docker",
+    desc: "My Docker setups for pwn challenges on Ubuntu 16.04 through 24.04.",
+    cvDesc: "Docker environments for Ubuntu 16.04 to 24.04.",
     url: "https://github.com/MuelNova/NoPwnDocker",
     lang: "Dockerfile",
     tag: "pwn · env",
@@ -140,7 +144,8 @@ export const projects: PublishedProject[] = [
   {
     name: "Kernel-Exploit-Dojo",
     skyDesc: "CTF kernel notes and demos",
-    desc: "Notes, demos and writeups for kernel CTF challenges.",
+    desc: "My notes, demos and writeups from kernel CTF challenges.",
+    cvDesc: "Kernel CTF notes, demos and writeups.",
     url: "https://github.com/MuelNova/Kernel-Exploit-Dojo",
     lang: "C",
     tag: "kernel · ctf",
@@ -154,14 +159,16 @@ export const projects: PublishedProject[] = [
   },
   {
     name: "NoKrnDocker",
-    desc: "A Docker environment for kernel debugging.",
+    desc: "The Docker setup I use for kernel debugging.",
+    cvDesc: "Docker environment for kernel debugging.",
     url: "https://github.com/MuelNova/NoKrnDocker",
     lang: "Shell",
     tag: "kernel · debug",
   },
   {
     name: "pastebin-worker",
-    desc: "A pastebin on Cloudflare Workers, with a CLI.",
+    desc: "A pastebin I can use from the terminal. It runs on Cloudflare Workers.",
+    cvDesc: "Pastebin and CLI for Cloudflare Workers.",
     url: "https://github.com/MuelNova/pastebin-worker",
     lang: "TypeScript",
     tag: "edge · cli",
@@ -174,7 +181,8 @@ export const sideProjects: PublishedProject[] = [
     name: "sts2_typing",
     skyDesc: "Co-op chat mod for Slay the Spire 2",
     cvOrder: 1,
-    desc: "Adds text chat to co-op games of Slay the Spire 2.",
+    desc: "Adds text chat to co-op runs in Slay the Spire 2.",
+    cvDesc: "Text chat for Slay the Spire 2 co-op.",
     url: "https://github.com/MuelNova/sts2_typing",
     lang: "C#",
     tag: "game mod",
@@ -183,7 +191,8 @@ export const sideProjects: PublishedProject[] = [
     name: "FRU-Sim",
     skyDesc: "FFXIV raid simulator",
     cvOrder: 2,
-    desc: "A raid simulator for Final Fantasy XIV.",
+    desc: "Practice Final Fantasy XIV raid mechanics outside the game.",
+    cvDesc: "Final Fantasy XIV raid simulator.",
     url: "https://github.com/MuelNova/FRU-Sim",
     lang: "GDScript",
     tag: "ffxiv",
@@ -192,7 +201,8 @@ export const sideProjects: PublishedProject[] = [
     name: "rhinebar",
     skyDesc: "A taskbar for GlazeWM",
     cvOrder: 3,
-    desc: "A Zebar taskbar for GlazeWM.",
+    desc: "My GlazeWM taskbar, built with Zebar.",
+    cvDesc: "GlazeWM taskbar built with Zebar.",
     url: "https://github.com/MuelNova/rhinebar",
     lang: "TypeScript",
     tag: "ricing",
@@ -207,17 +217,17 @@ export const sideProjects: PublishedProject[] = [
   {
     name: "beancount-gs",
     cvOrder: 5,
-    desc: "A REST API and web interface for Beancount.",
+    desc: "A web interface and REST API for Beancount ledgers.",
     url: "https://github.com/MuelNova/beancount-gs",
     lang: "Go",
     tag: "finance",
   },
   {
     name: "ani",
-    skyDesc: "An anime streaming hub with danmaku",
-    cvDesc: "Anime streaming with synchronized danmaku comments.",
+    skyDesc: "Anime with synchronized danmaku",
+    cvDesc: "Anime streaming with synchronized danmaku.",
     cvOrder: 4,
-    desc: "Streams anime from multiple sources, including BitTorrent, with synchronized danmaku comments.",
+    desc: "Watch anime from several sources, including BitTorrent, with danmaku timed to the video.",
     url: "https://github.com/MuelNova/ani",
     lang: "Kotlin",
     tag: "anime",
@@ -244,7 +254,7 @@ export const socials = [
 export const nav = [
   { id: "sky", label: "✦ Sky" },
   { id: "about", label: "About" },
-  { id: "journey", label: "Journey" },
+  { id: "journey", label: "Experience" },
   { id: "projects", label: "Projects" },
   { id: "skills", label: "Skills" },
   { id: "cv", label: "CV" },
@@ -254,27 +264,39 @@ export const nav = [
 /** 每个区块的片假名小注 + 标题（Section 的 kana/title） */
 export const sectionTitles = {
   about: { kana: "アバウト", title: "About" },
-  journey: { kana: "タビジ", title: "Journey & Interests" },
+  journey: { kana: "ケイレキ", title: "Work & studies" },
+  publications: { kana: "ロンブン", title: "Publications" },
   projects: { kana: "プロジェクト", title: "Projects" },
   skills: { kana: "スキル", title: "Skills" },
-  cv: { kana: "シーヴィー", title: "cv" },
+  cv: { kana: "シーヴィー", title: "CV" },
   contact: { kana: "コンタクト", title: "Contact" },
 } as const;
+
+// The illustrated interlude has no guest record. Resolve the seven editable
+// labels before inserting it, so their page.nav_labels indices stay stable.
+export function navigation(labels?: readonly string[]) {
+  return nav.flatMap(({ id, label }, i) => {
+    const link = { id, label: labels?.[i] ?? label };
+    return id === "journey" ? [link, { id: "publications", label: sectionTitles.publications.title }] : [link];
+  });
+}
 
 /** Copy specific to the published CV. Shared profile facts live above. */
 export const cv = {
   year: "2026",
-  nameLine: `muel — ${work.role.toLowerCase()}, ${profile.cvTagline}, cat person`,
+  nameLine: `muel: ${work.role.toLowerCase()}, ${profile.cvTagline}, cat person`,
   experience,
   education,
-  internshipNote: `At ${internship.company}, I contributed to ${internship.focus}.`,
-  ctfResult,
+  internshipNote: internshipFocus,
+  ctfResult: ctfRecord,
   description: [
-    `${workLine}, working on ${work.focus}.`,
-    `${internship.role}, ${internship.company} (${internship.date}). Contributed to ${internship.focus}.`,
-    `Security research with ${groups.thu} (THU) and ${groups.pkuDisplay} (PKU).`,
-    `${education[0].title} in progress at ${education[0].desc}. ${education[1].title} from BUPT.`,
-    `CTF with ${groups.ctf} and PKUCC. ${ctfResult}`,
+    `${workLine} (${work.focus}).`,
+    `${internship.role} at ${internship.company}, ${internship.date}.`,
+    internshipFocus,
+    `Security research: ${groups.thu} (THU) and ${groups.pkuDisplay} (PKU).`,
+    `${education[0].title}, ${education[0].desc} (in progress).`,
+    `${education[1].title}, BUPT.`,
+    ctfRecord,
   ],
   blogNote: "ネコのメモ帳",
 };
@@ -292,8 +314,8 @@ export const sideQuestsTitle = "SIDE QUESTS";
 
 /** 零散的界面文案 */
 export const chrome = {
-  title: `${profile.name} — ${workLine}`,
-  description: `${profile.name} (${profile.legalName}) works on ${work.focus} at ${work.company}. Projects and notes on security research, CTF and the occasional game mod.`,
+  title: `${profile.name} | ${workLine}`,
+  description: `${profile.name} (${profile.legalName}). ${workLine}, CS graduate student at ${education[0].desc} and ${profile.cvTagline}.`,
   /** 页脚像素字 */
   footerLine: "✦ MADE WITH MAGIC & HEART ✦",
   /** 跳到主内容的无障碍链接 */

@@ -78,11 +78,11 @@ function hostedFixture(t,{withCatalog=true,knownIndex=true}={}){
   const served=new Map([index,...chunks].map(f=>[f.url,f.bytes]))
   served.set(packUrl,bytes)
   const calls=[]
-  t.mock.method(globalThis,'fetch',async url=>{
+  t.mock.method(globalThis,'fetch',async (url,{signal})=>{
     calls.push(url)
     if(url===manifestUrl)return Response.json(manifest)
     const data=served.get(url)
-    if(typeof data==='function')return data()
+    if(typeof data==='function')return data(signal)
     return data?new Response(data):new Response(null,{status:404})
   })
   const stored=new Map()
@@ -112,15 +112,81 @@ async function readFile(runtime,path){
   return Buffer.from(await file.read(0,4)).toString()
 }
 
+function pinPages(t,f,pages){
+  f.manifest.startup=pages
+  const key='__ZM_STARTUP_PACKS_SHA256__',previous=Object.getOwnPropertyDescriptor(globalThis,key)
+  Object.defineProperty(globalThis,key,{configurable:true,value:digest(JSON.stringify(pages))})
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key]})
+}
+
+// Two separately queued HTTP responses, backed by one larger fallback block.
+async function queuedPages(t){
+  t.mock.timers.enable({apis:['setTimeout']})
+  const f=hostedFixture(t,{knownIndex:false,withCatalog:false})
+  const parts=['a'.repeat(32768),'last'],files=parts.map(gzipFile),block=gzipFile(parts.join(''))
+  const index=gzipFile(JSON.stringify({
+    version:1,chunkSize:65536,total:block.ref.rawSize,interp:'/opt/pwndbg/bin/pwndbg',chunks:[block.ref],
+    entries:{'/':['d',493],'/bin':['d',493],'/bin/pwndbg':['f',493,0,4]},
+  }))
+  f.manifest.indexed.index=index.ref
+  f.served.set(index.url,index.bytes)
+  f.served.set(block.url,block.bytes)
+  pinPages(t,f,{version:1,indexSha256:index.ref.sha256,pageSize:32768,
+    packs:files.map((file,i)=>({...file.ref,pages:[i]}))})
+  const requests=files.map(file=>{
+    const started=Promise.withResolvers()
+    f.served.set(file.url,signal=>new Promise((resolve,reject)=>{
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+      started.resolve({signal,finish:()=>resolve(new Response(file.bytes))})
+    }))
+    return started.promise
+  })
+  const updates=[],progress=Promise.withResolvers()
+  const runtime=await f.start(event=>{
+    updates.push(event)
+    if(event.loadedBytes>index.ref.size)progress.resolve()
+  })
+  t.after(()=>runtime.runtimeFs.close())
+  const [first,second]=await Promise.all(requests)
+  return {first,second,progress:progress.promise,updates,ready:runtime.startupReady,
+    recoveryRequests:()=>f.calls.filter(url=>url===block.url).length}
+}
+
+test('a queued page gets one extra interval when a sibling is downloading, without fetching fallback blocks',async t=>{
+  const f=await queuedPages(t)
+  t.mock.timers.tick(45_000)
+  f.first.finish()
+  await f.progress
+  t.mock.timers.tick(35_000)
+  assert.equal(f.second.signal.aborted,false)
+  f.second.finish()
+  await f.ready
+  assert.equal(f.recoveryRequests(),0)
+  assert.equal(f.updates.at(-1).detail,'Loading Pwndbg startup files')
+})
+
+test('a stalled batch still recovers at 60 seconds; a queued page cannot wait beyond 120 seconds',async t=>{
+  for(const progressing of [false,true])await t.test(`sibling progressed: ${progressing}`,async t=>{
+    const f=await queuedPages(t)
+    if(progressing){
+      f.first.finish()
+      await f.progress
+    }
+    t.mock.timers.tick(60_000)
+    if(progressing)t.mock.timers.tick(60_000)
+    assert.equal(f.second.signal.aborted,true)
+    await f.ready
+    assert.equal(f.recoveryRequests(),1)
+    assert.match(f.updates.at(-1).detail,/fallback blocks/)
+  })
+})
+
 test('hosted page packs use the map pinned by the build and survive a fresh session',async t=>{
   const f=hostedFixture(t)
   const file=gzipFile('GDB!late')
   f.served.set(file.url,file.bytes)
   const pages={version:1,indexSha256:f.index.ref.sha256,pageSize:32768,packs:[{...file.ref,pages:[0]}]}
-  f.manifest.startup=pages
-  const key='__ZM_STARTUP_PACKS_SHA256__',previous=Object.getOwnPropertyDescriptor(globalThis,key)
-  Object.defineProperty(globalThis,key,{configurable:true,value:digest(JSON.stringify(pages))})
-  t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key]})
+  pinPages(t,f,pages)
 
   const events=[],first=await f.start(event=>events.push(event))
   await first.startupReady

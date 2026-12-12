@@ -1,9 +1,8 @@
 import type {StartAt} from './gdbTypes.ts'
 import type {SiteDaemon} from './siteDaemon.ts'
 import {debuggerCommand} from './debuggerCommand.ts'
+import type {SiteShell as Shell, SiteShellEvents as Events} from './siteShell.ts'
 
-type Shell = {send(line:string):Promise<void>;interrupt():void;close():void}
-type Events = {output(text:string):void;ready():void;ended(error?:Error):void}
 type Open = (daemon:SiteDaemon,signal:AbortSignal,events:Events)=>Promise<Shell>
 export type ShellView = {status:'starting'|'ready'|'busy'|'error';log:string[];error:string}
 const initial = ():ShellView=>({status:'starting',log:[],error:''})
@@ -61,7 +60,13 @@ export function createShellController(acquire:()=>Promise<SiteDaemon>,open:Open,
       if(mode&&current===owner)debug(mode)
     }catch(e){if(current===owner){stop();publish('error',e instanceof Error?e.message:'Shell input failed.')}}
   }
-  return {start,stop,run,interrupt(){child?.interrupt()},getSnapshot:()=>view,
+  async function complete(prefix:string){
+    const target=child
+    if(!ready||!target)return []
+    const choices=await target.complete(prefix)
+    return child===target&&ready?choices:[]
+  }
+  return {start,stop,run,complete,interrupt(){child?.interrupt()},getSnapshot:()=>view,
     subscribe(f:()=>void){listeners.add(f);return ()=>{listeners.delete(f)}},
   }
 }

@@ -34,5 +34,13 @@ export async function prepareHomeDom(JSDOM){
       interrupt(){events.ready()},close(){shellStats.closed++}}
   }
   w.HTMLElement.prototype.scrollIntoView=()=>{}
-  return {w,d,q,until,shellStats,start:()=>w.eval(outputFiles[0].text),close:()=>{w.unmount?.();dom.window.close()}}
+  const start=()=>w.eval(outputFiles[0].text)
+  // Keyboard focus is an explicit preview intent; a plain visit stays static.
+  async function startLive(){
+    start()
+    await until(()=>q('.sky-lab-link'))
+    q('.sky-lab-link').focus()
+    await until(()=>q('[data-site-source="frame"]'))
+  }
+  return {w,d,q,until,shellStats,start,startLive,close:()=>{w.unmount?.();dom.window.close()}}
 }

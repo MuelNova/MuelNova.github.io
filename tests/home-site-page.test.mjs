@@ -34,7 +34,7 @@ let JSDOM
 try {({JSDOM}=require(process.env.ZM_JSDOM_PATH||'jsdom'))}
 catch(e){if(e.code!=='MODULE_NOT_FOUND'||process.env.ZM_JSDOM_PATH)throw e}
 test('the actual homepage renders stopped memory and committed frames across the hero, projects and CV; the dock survives browsing', {skip:!JSDOM},async()=>{
-  const {w,d,q,until,shellStats,start,close}=await prepareHomeDom(JSDOM)
+  const {w,d,q,until,shellStats,startLive,close}=await prepareHomeDom(JSDOM)
   const base={...emptyGdbState(),inferiorPid:'23',status:'stopped',pluginStatus:'ready',prompt:'pwndbg> ',busy:false,source:'int draw_page(void);',func:'draw_page',livePageHex:example('From GDB'),frameHex:null}
   const calls=[];let publish,sendFrame,daemonBoots=0,debuggerBoots=0,detached=0,released=0
   Object.assign(w,{
@@ -48,8 +48,7 @@ test('the actual homepage renders stopped memory and committed frames across the
     },
     async openDaemon(_signal,notify){daemonBoots++;sendFrame=notify;const frameHex=example('ELF published before GDB');notify(frameHex);return {pid:23,signal:_signal,frameHex,close(){released++}}}})
   try{
-    start()
-    await until(()=>q('[data-site-source="frame"]'))
+    await startLive()
     assert.equal(q('#sky h1').getAttribute('aria-label'),'ELF published before GDB');assert.equal(q('#site-debug-panel'),null);assert.equal(daemonBoots,1)
     assert.equal(calls.length,0);assert.ok(q('#cv'));assert.ok(q('#projects'))
     const launcher=()=>q('button[aria-label="Open Console · zm.md"]')
@@ -68,7 +67,7 @@ test('the actual homepage renders stopped memory and committed frames across the
     const shellWindow=()=>q('.site-debug-dock[data-console-mode="shell"]:not([hidden])')
     const suggestion=()=>q('.gd-sidebar [aria-label="debugger"]')
     await until(()=>shellWindow()&&suggestion()&&!suggestion().disabled)
-    assert.equal(debuggerBoots,1);assert.equal(shellStats.opened,1)
+    assert.equal(debuggerBoots,0);assert.equal(shellStats.opened,1)
     assert.equal(publish,undefined);assert.deepEqual(calls,[]);assert.ok(q('[data-site-source="frame"]'))
     assert.ok(q('#sky h1')===heading&&heading.closest('.hero-copy')===hero)
     assert.equal(q('#sky').hasAttribute('data-sky-paused'),false)
@@ -111,7 +110,7 @@ test('the actual homepage renders stopped memory and committed frames across the
     assert.equal(q('#site-debug-panel'),originalPanel);assert.equal(shellStats.opened,1)
     assert.equal(shellPrompt(),beforeEdit);assert.equal(shellPrompt().value,'echo my draft')
     suggestion().click()
-    await until(()=>shellPrompt().value==='debugger')
+    await until(()=>shellPrompt().value==='debugger'&&debuggerBoots===1)
     assert.deepEqual(calls,[],'prefill does not attach the prewarmed debugger')
     shellPrompt().form.requestSubmit()
     await until(()=>q('[data-site-source="memory"]'))
@@ -167,7 +166,7 @@ test('the actual homepage renders stopped memory and committed frames across the
 
 test('the console can reopen even when a guest stylesheet hides the entire editable website',{skip:!JSDOM},async()=>{
   const {siteFieldRange}=await import('../src/homeboot/siteLayout.ts')
-  const {w,q,until,start,close,shellStats}=await prepareHomeDom(JSDOM)
+  const {w,q,until,startLive,close,shellStats}=await prepareHomeDom(JSDOM)
   const data=Buffer.from(example('Recoverable'),'hex'),css=siteFieldRange('page.css')
   data.fill(0,css.offset,css.offset+css.size);data.write('body { display: none; }',css.offset)
   const frameHex=data.toString('hex')
@@ -178,7 +177,7 @@ test('the console can reopen even when a guest stylesheet hides the entire edita
     return {close(){},async restart(mode){preparations.push(mode)}}
   }
   try{
-    start();await until(()=>q('[data-site-source="frame"]')&&q('style[data-site-styles]'))
+    await startLive();await until(()=>q('style[data-site-styles]'))
     assert.equal(w.getComputedStyle(q('[data-guest-site]')).display,'none')
     const launcher=()=>q('[aria-label="Open Console · zm.md"]')
     for(let i=0;i<2;i++){
@@ -188,12 +187,12 @@ test('the console can reopen even when a guest stylesheet hides the entire edita
       q('[aria-label="Close console"]').click();await until(()=>launcher()&&q('.site-debug-dock').hidden)
     }
     assert.equal(shellStats.opened,1)
-    assert.deepEqual(preparations,[true],'the shell may prepare one debugger without attaching it')
+    assert.deepEqual(preparations,[],'reopening the shell alone never prepares a debugger')
   }finally{close()}
 })
 
 test('new entry clears a prior styled document, then paints only completed native fields and project rows',{skip:!JSDOM},async()=>{
-  const {w,d,q,until,start,close}=await prepareHomeDom(JSDOM)
+  const {w,d,q,until,startLive,close}=await prepareHomeDom(JSDOM)
   const {siteFieldRange}=await import('../src/homeboot/siteLayout.ts')
   const {PAINT_STAGES}=await import('../src/homeboot/paintProtocol.ts')
   const data=Buffer.from(example('Drawn title'),'hex')
@@ -218,7 +217,7 @@ test('new entry clears a prior styled document, then paints only completed nativ
     return {close(){},async detach(){},restart,async command(){}}
   }
   try{
-    start();await until(()=>q('style[data-site-styles]')&&d.title==='Previous title · zm.md')
+    await startLive();await until(()=>q('style[data-site-styles]')&&d.title==='Previous title · zm.md')
     q('[aria-label="Open Console · zm.md"]').click()
     const shell=()=>q('[aria-label="Shell command"]')
     const shortcut=()=>q('.gd-sidebar button[aria-label="debugger -S"]')

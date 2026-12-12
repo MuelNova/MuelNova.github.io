@@ -1,0 +1,82 @@
+#publications {
+  min-height: 100svh;
+  container-type: inline-size;
+}
+.paper-sky {
+  display: block;
+  width: 100%;
+  height: clamp(14rem, min(88cqi, 47svh), 24rem);
+  max-width: max(35rem, 117svh);
+  margin: 0 auto;
+  background:
+    radial-gradient(ellipse 46% 18% at 53% 78%, #e174a343, transparent),
+    radial-gradient(ellipse 62% 37% at 52% 68%, #a74a9a5c, transparent),
+    radial-gradient(ellipse 43% 60% at 47% 50%, #512e8f8c, transparent);
+  mask-image: radial-gradient(ellipse 55% 51%, black 58%, transparent 100%);
+}
+.paper-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .35rem;
+  margin-top: clamp(.5rem, 2cqi, 1.5rem);
+  font: 540 clamp(1.25rem, 3.15cqi, 1.8rem)/1.4 var(--font-prose);
+  letter-spacing: -.015em;
+  color: var(--display-ink);
+}
+.paper-caption span { margin-inline: .25em; color: var(--t3); }
+.paper-caption em { color: #f6d6e9; font-style: normal; font-weight: 610; }
+.paper-caption button {
+  min-height: 44px;
+  padding-inline: 1rem;
+  color: #b8cbea;
+  font: 500 .85rem/1.4 var(--font-mono);
+  letter-spacing: .04em;
+  text-decoration: underline;
+  text-underline-offset: .4em;
+  text-decoration-color: #b8cbea55;
+  transition: color .2s, text-decoration-color .2s;
+}
+.paper-caption button[aria-disabled="true"] { color: var(--t3); cursor: default; }
+.paper-caption button[aria-disabled="false"]:is(:hover, :focus-visible) { color: var(--accent); text-decoration-color: currentColor; }
+
+/* Leave a still constellation once the trail fades, also for reduced motion. */
+.paper-meteor { transform: translate(-119px, 119px); }
+.paper-trail, .paper-halo { opacity: 0; }
+.paper-scene[data-phase="ready"] :is(.paper-orbit, .paper-slash, .paper-meteor) { opacity: 0; }
+.paper-scene[data-phase="drawing"] {
+  --crossing: .86s 1.3s cubic-bezier(.48, 0, .18, 1) both;
+  & .paper-orbit { animation: paper-trace 1.12s ease-in-out both; }
+  & .paper-node { animation: paper-glint .65s ease-out both; }
+  & .paper-halo { animation: paper-halo 1s .96s ease-out both; }
+  & .paper-echo { animation: paper-echo .75s 1.35s ease-out both; }
+  & .paper-slash { animation: paper-trace var(--crossing); }
+  & .paper-meteor { animation: paper-flight var(--crossing); }
+  & .paper-trail { animation: paper-fade var(--crossing); }
+}
+@keyframes paper-trace {
+  from { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1; stroke-dashoffset: 0; }
+}
+@keyframes paper-glint {
+  from { opacity: .25; transform: scale(.6); }
+  45% { opacity: 1; transform: scale(1.55); }
+  to { transform: none; }
+}
+@keyframes paper-halo {
+  from { opacity: 0; transform: scale(.86) rotate(-9deg); }
+  38% { opacity: .46; }
+  to { opacity: 0; transform: scale(1.06) rotate(4deg); }
+}
+@keyframes paper-echo {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  45% { filter: drop-shadow(0 0 5px #c2abff); }
+}
+@keyframes paper-flight {
+  from { transform: translate(119px, -119px) scale(.1); }
+  to { transform: translate(-119px, 119px) scale(1); }
+}
+@keyframes paper-fade {
+  0%, 100% { opacity: 0; }
+  48% { opacity: 1; }
+}

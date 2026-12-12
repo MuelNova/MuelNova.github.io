@@ -179,5 +179,11 @@ export function createHomeDebuggerLifecycle(open:OpenSession,view:View){
     o.interruption=task
     return task
   }
-  return {prewarm,restart,run,pause,detach,release}
+  async function complete(prefix:string){
+    const o=owner,request=intent
+    if(!visible||starting||!o?.session||o.parked||o.action||o.status!=='stopped')return []
+    const matches=await o.session.complete(prefix)
+    return owner===o&&request===intent&&visible&&!o.action?matches:[]
+  }
+  return {prewarm,restart,run,complete,pause,detach,release}
 }

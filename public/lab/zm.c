@@ -357,7 +357,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
     .bg = { 11, 7, 19 },
     .ink = { 244, 239, 255 },
     .accent = { 94, 231, 255 },
-    .cv_title = "cv",
+    .cv_title = "CV",
     .cv_text = "\033[1m\033[38;5;213m\n"
         "  ███╗   ███╗██╗   ██╗███████╗██╗        ███╗   ██╗ ██████╗ ██╗   ██╗ █████╗\n"
         "  ████╗ ████║██║   ██║██╔════╝██║        ████╗  ██║██╔═══██╗██║   ██║██╔══██╗\n"
@@ -369,35 +369,37 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "  MUELNOVA(1)                   User Commands                  MUELNOVA(1)\n"
         "\n"
         "  \033[1mNAME\033[0m\n"
-        "      muel — algorithm engineer, retired CTF pwner, cat person\n"
+        "      muel: algorithm engineer, retired CTF pwner, cat person\n"
         "      (muir / Miao Zhao · ミュエル・ノヴァ)\n"
         "\n"
         "  \033[1mSYNOPSIS\033[0m\n"
         "      \033[38;5;87mcurl zm.md\033[0m\n"
         "      \033[38;5;87mcurl zm.md/cv.md\033[0m\n"
-        "      \033[38;5;87mcurl -L zm.md/pdf\033[0m\n"
+        "      \033[38;5;87mcurl -L zm.md/pdf -o cv.pdf\033[0m\n"
         "\n"
         "  \033[1mDESCRIPTION\033[0m\n"
-        "      · Algorithm engineer at miHoYo, working on post-training.\n"
-        "      · Reinforcement learning intern, Moonshot AI (May–Oct 2026). Contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.\n"
-        "      · Security research with vul337 (THU) and CCLab (PKU).\n"
-        "      · M.S. in computer science in progress at Peking University. B.S. in cybersecurity from BUPT.\n"
-        "      · CTF with 天枢Dubhe and PKUCC. First in the university division at Real World CTF in 2024.\n"
+        "      · Algorithm engineer at miHoYo (post-training).\n"
+        "      · Reinforcement learning intern at Moonshot AI, May to Oct 2026.\n"
+        "      · Kimi K3.1 Pro: post-training and evaluation on cybersecurity tasks.\n"
+        "      · Security research: vul337 (THU) and CCLab (PKU).\n"
+        "      · M.S. in computer science, Peking University (in progress).\n"
+        "      · B.S. in cybersecurity, BUPT.\n"
+        "      · 天枢Dubhe and PKUCC. Real World CTF 2024: 1st in the university division.\n"
         "\n"
         "  \033[1mPROJECTS\033[0m\n"
-        "      PwNo ★13               A pwntools extension with type hints for pwn scripts.\n"
-        "      NoPwnDocker ★11        Docker setups for pwn on Ubuntu 16.04 through 24.04.\n"
-        "      Kernel-Exploit-Dojo    Notes, demos and writeups for kernel CTF challenges.\n"
+        "      PwNo ★13                    Type hints for pwntools scripts.\n"
+        "      NoPwnDocker ★11             Docker environments for Ubuntu 16.04 to 24.04.\n"
+        "      Kernel-Exploit-Dojo         Kernel CTF notes, demos and writeups.\n"
         "      glibc-all-in-one-gdb-debug  Loads glibc debug symbols when GDB attaches.\n"
-        "      NoKrnDocker            A Docker environment for kernel debugging.\n"
-        "      pastebin-worker        A pastebin on Cloudflare Workers, with a CLI.\n"
+        "      NoKrnDocker                 Docker environment for kernel debugging.\n"
+        "      pastebin-worker             Pastebin and CLI for Cloudflare Workers.\n"
         "\n"
         "  \033[1mSIDE QUESTS\033[0m\n"
-        "      sts2_typing     Adds text chat to co-op games of Slay the Spire 2.\n"
-        "      FRU-Sim         A raid simulator for Final Fantasy XIV.\n"
-        "      rhinebar        A Zebar taskbar for GlazeWM.\n"
-        "      ani             Anime streaming with synchronized danmaku comments.\n"
-        "      beancount-gs    A REST API and web interface for Beancount.\n"
+        "      sts2_typing     Text chat for Slay the Spire 2 co-op.\n"
+        "      FRU-Sim         Final Fantasy XIV raid simulator.\n"
+        "      rhinebar        GlazeWM taskbar built with Zebar.\n"
+        "      ani             Anime streaming with synchronized danmaku.\n"
+        "      beancount-gs    A web interface and REST API for Beancount ledgers.\n"
         "\n"
         "  \033[1mENVIRONMENT\033[0m\n"
         "      LANG        Python, Go, TypeScript, C++, Rust (learning)\n"
@@ -416,63 +418,69 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         "      curl(1), wget(1), zm.md(1)\n"
         "\n"
         "zm.md(1)                      2026                         MUELNOVA(1)\n",
-    .cv_markdown = "# MuelNova — muir / Miao Zhao\n"
+    .cv_markdown = "# Miao Zhao (MuelNova / muir)\n"
         "\n"
-        "**Algorithm engineer at miHoYo · post-training** · retired CTF pwner · Hacking 4 fun!\n"
+        "Algorithm engineer at miHoYo · post-training\n"
         "\n"
-        "- 📧 muel@nova.gal · 🐙 [github.com/MuelNova](https://github.com/MuelNova) · ✍️ [nova.gal/blog](https://nova.gal/blog/) · 🐦 [x.com/NovaNoir_](https://x.com/NovaNoir_)\n"
-        "- 🔐 GPG: `6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441`\n"
+        "<muel@nova.gal> · [github.com/MuelNova](https://github.com/MuelNova) · [nova.gal/blog](https://nova.gal/blog/) · [x.com/NovaNoir_](https://x.com/NovaNoir_)\n"
         "\n"
-        "## Experience and education\n"
+        "GPG: `6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441`\n"
         "\n"
-        "| Dates | Role or degree | Organization |\n"
+        "## Experience\n"
+        "\n"
+        "| Dates | Role | Organization |\n"
         "| --- | --- | --- |\n"
         "| Present | Algorithm engineer, post-training | miHoYo |\n"
-        "| May–Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |\n"
-        "| Feb 2024–present | Research intern | vul337, Tsinghua University |\n"
-        "| Sep 2025–present | M.S. in computer science | Peking University |\n"
-        "| Sep 2021–Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |\n"
+        "| May to Oct 2026 | Reinforcement learning intern | Kimi, Moonshot AI |\n"
+        "| Feb 2024 to present | Research intern | vul337, Tsinghua University |\n"
         "\n"
-        "At Moonshot AI, I contributed to cybersecurity post-training and evaluation for Kimi K3.1 Pro.\n"
+        "Kimi K3.1 Pro: post-training and evaluation on cybersecurity tasks.\n"
         "\n"
-        "First in the university division at Real World CTF in 2024.\n"
+        "## Education\n"
         "\n"
-        "## Interests\n"
+        "| Dates | Degree | University |\n"
+        "| --- | --- | --- |\n"
+        "| Sep 2025 to present | M.S. in computer science | Peking University |\n"
+        "| Sep 2021 to Jun 2025 | B.S. in cybersecurity | Beijing University of Posts and Telecommunications |\n"
         "\n"
-        "- **Memory safety** — I'm interested in which bugs a mitigation catches and which ones slip through.\n"
-        "- **Kernel debugging** — At Tsinghua, I use Intel PT to compare Windows kernel traces.\n"
-        "- **Reverse engineering** — I worked on AIDA's navigation between VS Code and IDA for comparing binaries.\n"
+        "天枢Dubhe and PKUCC. Real World CTF 2024: 1st in the university division.\n"
+        "\n"
+        "## Research interests\n"
+        "\n"
+        "- Memory safety: When a mitigation stops a crash, I want to know what happened to the bug.\n"
+        "- Kernel debugging: At Tsinghua, I use Intel PT to find where two runs of the Windows kernel first take different paths.\n"
+        "- Reverse engineering: I worked on the part of AIDA that lets you jump between VS Code and IDA when comparing binaries.\n"
         "\n"
         "## Projects\n"
         "\n"
-        "- **[PwNo](https://github.com/MuelNova/PwNo)** ★13 — A pwntools extension with type hints for pwn scripts.\n"
-        "- **[NoPwnDocker](https://github.com/MuelNova/NoPwnDocker)** ★11 — Docker setups for pwn on Ubuntu 16.04 through 24.04.\n"
-        "- **[Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo)** — Notes, demos and writeups for kernel CTF challenges.\n"
-        "- **[glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug)** — Loads glibc debug symbols when GDB attaches.\n"
-        "- **[NoKrnDocker](https://github.com/MuelNova/NoKrnDocker)** — A Docker environment for kernel debugging.\n"
-        "- **[pastebin-worker](https://github.com/MuelNova/pastebin-worker)** — A pastebin on Cloudflare Workers, with a CLI.\n"
+        "- [PwNo](https://github.com/MuelNova/PwNo) ★13: Type hints for pwntools scripts.\n"
+        "- [NoPwnDocker](https://github.com/MuelNova/NoPwnDocker) ★11: Docker environments for Ubuntu 16.04 to 24.04.\n"
+        "- [Kernel-Exploit-Dojo](https://github.com/MuelNova/Kernel-Exploit-Dojo): Kernel CTF notes, demos and writeups.\n"
+        "- [glibc-all-in-one-gdb-debug](https://github.com/MuelNova/glibc-all-in-one-gdb-debug): Loads glibc debug symbols when GDB attaches.\n"
+        "- [NoKrnDocker](https://github.com/MuelNova/NoKrnDocker): Docker environment for kernel debugging.\n"
+        "- [pastebin-worker](https://github.com/MuelNova/pastebin-worker): Pastebin and CLI for Cloudflare Workers.\n"
         "\n"
-        "## Side Quests\n"
+        "## Side projects\n"
         "\n"
-        "- **[sts2_typing](https://github.com/MuelNova/sts2_typing)** — Adds text chat to co-op games of Slay the Spire 2.\n"
-        "- **[FRU-Sim](https://github.com/MuelNova/FRU-Sim)** — A raid simulator for Final Fantasy XIV.\n"
-        "- **[rhinebar](https://github.com/MuelNova/rhinebar)** — A Zebar taskbar for GlazeWM.\n"
-        "- **[ani](https://github.com/MuelNova/ani)** — Anime streaming with synchronized danmaku comments.\n"
-        "- **[beancount-gs](https://github.com/MuelNova/beancount-gs)** — A REST API and web interface for Beancount.\n"
+        "- [sts2_typing](https://github.com/MuelNova/sts2_typing): Text chat for Slay the Spire 2 co-op.\n"
+        "- [FRU-Sim](https://github.com/MuelNova/FRU-Sim): Final Fantasy XIV raid simulator.\n"
+        "- [rhinebar](https://github.com/MuelNova/rhinebar): GlazeWM taskbar built with Zebar.\n"
+        "- [ani](https://github.com/MuelNova/ani): Anime streaming with synchronized danmaku.\n"
+        "- [beancount-gs](https://github.com/MuelNova/beancount-gs): A web interface and REST API for Beancount ledgers.\n"
         "\n"
         "## Skills\n"
         "\n"
-        "- **Languages**: Python / Go / TypeScript / C++ / Rust (learning)\n"
-        "- **PWN / RE**: GDB / pwntools / angr / glibc heap\n"
-        "- **Systems**: Linux / Arch / Docker / WSL kernels\n"
-        "- **Web**: Astro / Tailwind / React / Cloudflare Workers\n"
+        "- Languages: Python, Go, TypeScript, C++, Rust (learning)\n"
+        "- PWN / RE: GDB, pwntools, angr, glibc heap\n"
+        "- Systems: Linux, Arch, Docker, WSL kernels\n"
+        "- Web: Astro, Tailwind, React, Cloudflare Workers\n"
         "\n"
         "---\n"
         "*zm.md · 2026*\n",
     .projects = {
         {
             .name = "PwNo",
-            .desc = "A pwntools extension with type hints for pwn scripts.",
+            .desc = "Type hints for pwntools, so my editor can tell me what a call returns.",
             .url = "https://github.com/MuelNova/PwNo",
             .lang = "Python",
             .tag = "pwn · dx",
@@ -480,7 +488,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "NoPwnDocker",
-            .desc = "Docker setups for pwn on Ubuntu 16.04 through 24.04.",
+            .desc = "My Docker setups for pwn challenges on Ubuntu 16.04 through 24.04.",
             .url = "https://github.com/MuelNova/NoPwnDocker",
             .lang = "Dockerfile",
             .tag = "pwn · env",
@@ -488,7 +496,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "Kernel-Exploit-Dojo",
-            .desc = "Notes, demos and writeups for kernel CTF challenges.",
+            .desc = "My notes, demos and writeups from kernel CTF challenges.",
             .url = "https://github.com/MuelNova/Kernel-Exploit-Dojo",
             .lang = "C",
             .tag = "kernel · ctf",
@@ -504,7 +512,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "NoKrnDocker",
-            .desc = "A Docker environment for kernel debugging.",
+            .desc = "The Docker setup I use for kernel debugging.",
             .url = "https://github.com/MuelNova/NoKrnDocker",
             .lang = "Shell",
             .tag = "kernel · debug",
@@ -512,7 +520,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "pastebin-worker",
-            .desc = "A pastebin on Cloudflare Workers, with a CLI.",
+            .desc = "A pastebin I can use from the terminal. It runs on Cloudflare Workers.",
             .url = "https://github.com/MuelNova/pastebin-worker",
             .lang = "TypeScript",
             .tag = "edge · cli",
@@ -520,7 +528,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "sts2_typing",
-            .desc = "Adds text chat to co-op games of Slay the Spire 2.",
+            .desc = "Adds text chat to co-op runs in Slay the Spire 2.",
             .url = "https://github.com/MuelNova/sts2_typing",
             .lang = "C#",
             .tag = "game mod",
@@ -528,7 +536,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "FRU-Sim",
-            .desc = "A raid simulator for Final Fantasy XIV.",
+            .desc = "Practice Final Fantasy XIV raid mechanics outside the game.",
             .url = "https://github.com/MuelNova/FRU-Sim",
             .lang = "GDScript",
             .tag = "ffxiv",
@@ -536,7 +544,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "rhinebar",
-            .desc = "A Zebar taskbar for GlazeWM.",
+            .desc = "My GlazeWM taskbar, built with Zebar.",
             .url = "https://github.com/MuelNova/rhinebar",
             .lang = "TypeScript",
             .tag = "ricing",
@@ -552,7 +560,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "beancount-gs",
-            .desc = "A REST API and web interface for Beancount.",
+            .desc = "A web interface and REST API for Beancount ledgers.",
             .url = "https://github.com/MuelNova/beancount-gs",
             .lang = "Go",
             .tag = "finance",
@@ -560,7 +568,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .name = "ani",
-            .desc = "Streams anime from multiple sources, including BitTorrent, with synchronized danmaku comments.",
+            .desc = "Watch anime from several sources, including BitTorrent, with danmaku timed to the video.",
             .url = "https://github.com/MuelNova/ani",
             .lang = "Kotlin",
             .tag = "anime",
@@ -568,51 +576,51 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
     },
     .sky_kana = "ミュエル・ノヴァ",
-    .sky_hint = "✦ Explore the stars, or scroll down",
+    .sky_hint = "Pick a star or scroll down",
     .sky_phase = 0,
     .sky_seed = 0,
     .sky = {
         {
-            .kicker = "IDENTITY",
+            .kicker = "ABOUT",
             .label = "Who I am",
-            .title = "Miao Zhao · muir",
+            .title = "Miao Zhao (muir)",
             .body = "Algorithm engineer at miHoYo · post-training\n"
-        "vul337 (THU) · CCLab (PKU)",
+        "CS grad student at Peking University",
             .foot = "location: Isekai",
         },
         {
             .kicker = "RESEARCH",
             .label = "Research",
-            .title = "Memory safety and kernel debugging",
-            .body = "At Tsinghua, I use Intel PT to compare Windows kernel traces.",
+            .title = "Windows kernel traces",
+            .body = "At Tsinghua, I use Intel PT to find where two runs of the Windows kernel first take different paths.",
             .foot = "",
         },
         {
             .kicker = "CTF",
             .label = "CTF experience",
-            .title = "Former pwner for 天枢Dubhe",
-            .body = "I spent my undergrad years at BUPT solving pwn challenges.",
+            .title = "天枢Dubhe · pwn (retired)",
+            .body = "I played for four years at BUPT. My team won the university division at Real World CTF 2024.",
             .foot = "",
         },
         {
             .kicker = "PROJECTS",
             .label = "Featured projects",
-            .title = "Main Quests",
+            .title = "CTF tools and notes",
             .body = "",
             .foot = "",
         },
         {
             .kicker = "SIDEQUESTS",
             .label = "Side projects",
-            .title = "Side Quests",
+            .title = "Games and desktop tinkering",
             .body = "",
             .foot = "",
         },
         {
             .kicker = "SKILLS",
             .label = "Skills",
-            .title = "Stack",
-            .body = "Python · Go · TypeScript · C++ \n"
+            .title = "What I use",
+            .body = "Python · Go · TypeScript · C++\n"
         "GDB · pwntools · angr · glibc heap\n"
         "Linux · Arch · Docker · Cloudflare Workers",
             .foot = "",
@@ -627,15 +635,15 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         {
             .kicker = "CV",
             .label = "CV / Résumé",
-            .title = "$ curl zm.md",
-            .body = "Read my CV in your terminal.",
-            .foot = "curl zm.md/cv.md · curl -L zm.md/pdf",
+            .title = "Miao Zhao",
+            .body = "",
+            .foot = "",
         },
     },
     .about = {
-        "I'm Nova (Miao Zhao). I work on post-training at miHoYo while doing a master's in computer science at Peking University. At Tsinghua, I use Intel PT to compare Windows kernel traces.",
-        "I spent four years solving pwn challenges with 天枢Dubhe, my CTF team at BUPT. At Moonshot AI, I worked on cybersecurity post-training and evaluation for Kimi K3.1 Pro.",
-        "I wrote a chat mod for co-op runs of Slay the Spire 2 and a raid simulator for FFXIV. I've also made a GlazeWM taskbar and an Obsidian template for bullet journaling. I still watch too much anime for a supposedly retired fan.",
+        "I'm Miao Zhao. I go by Nova, sometimes muir. I'm doing a master's in computer science at Peking University and working on post-training at miHoYo.",
+        "I spent four years at BUPT solving pwn challenges with 天枢Dubhe. I've retired from CTF, but I still spend a lot of time in GDB. My research with vul337 at Tsinghua and CCLab at PKU is mostly about memory safety. Lately I've been comparing Windows kernel traces with Intel PT. Before joining miHoYo, I was an RL intern at Moonshot AI, working on Kimi K3.1 Pro's post-training and evaluation for cybersecurity tasks.",
+        "I play FFXIV and Slay the Spire 2. At some point that turned into writing a raid simulator for one and a co-op chat mod for the other. I keep a bullet journal in Obsidian and tinker with my GlazeWM setup. I'm supposedly retired from watching anime, too. That one's going less well.",
     },
     .facts = {
         {
@@ -652,7 +660,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .k = "ctf",
-            .v = "Former pwner for 天枢Dubhe",
+            .v = "天枢Dubhe · pwn (retired)",
         },
     },
     .milestones = {
@@ -663,19 +671,19 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
             .color = "yellow",
         },
         {
-            .year = "May–Oct 2026",
+            .year = "May to Oct 2026",
             .title = "Reinforcement learning intern",
             .desc = "Kimi, Moonshot AI",
             .color = "pink",
         },
         {
-            .year = "Sep 2025–present",
+            .year = "Sep 2025 to present",
             .title = "M.S. in computer science",
             .desc = "Peking University",
             .color = "cyan",
         },
         {
-            .year = "Sep 2021–Jun 2025",
+            .year = "Sep 2021 to Jun 2025",
             .title = "B.S. in cybersecurity",
             .desc = "Beijing University of Posts and Telecommunications",
             .color = "violet",
@@ -685,19 +693,19 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         {
             .icon = "✦",
             .title = "Memory safety",
-            .desc = "I'm interested in which bugs a mitigation catches and which ones slip through.",
+            .desc = "When a mitigation stops a crash, I want to know what happened to the bug.",
             .accent = "pink",
         },
         {
             .icon = "⚡",
             .title = "Kernel debugging",
-            .desc = "At Tsinghua, I use Intel PT to compare Windows kernel traces.",
+            .desc = "At Tsinghua, I use Intel PT to find where two runs of the Windows kernel first take different paths.",
             .accent = "cyan",
         },
         {
             .icon = "❀",
             .title = "Reverse engineering",
-            .desc = "I worked on AIDA's navigation between VS Code and IDA for comparing binaries.",
+            .desc = "I worked on the part of AIDA that lets you jump between VS Code and IDA when comparing binaries.",
             .accent = "violet",
         },
     },
@@ -756,7 +764,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         {
             .label = "Blog",
             .handle = "nova.gal/blog",
-            .url = "https://zm.md/",
+            .url = "https://nova.gal/blog/",
         },
         {
             .label = "Twitter",
@@ -771,12 +779,12 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
     },
     .profile_name = "MuelNova",
     .github = "https://github.com/MuelNova",
-    .blog = "https://zm.md/",
+    .blog = "https://nova.gal/blog/",
     .gpg = "6C4F 47DB A3A8 EB3B 5670 172A 6AC1 E2FC FE4A A441",
     .nav_labels = {
         "✦ Sky",
         "About",
-        "Journey",
+        "Experience",
         "Projects",
         "Skills",
         "CV",
@@ -788,8 +796,8 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
             .title = "About",
         },
         {
-            .kana = "タビジ",
-            .title = "Journey & Interests",
+            .kana = "ケイレキ",
+            .title = "Work & studies",
         },
         {
             .kana = "プロジェクト",
@@ -801,7 +809,7 @@ static const struct Page initial_page __attribute__((used, nodebug, section(".zm
         },
         {
             .kana = "シーヴィー",
-            .title = "cv",
+            .title = "CV",
         },
         {
             .kana = "コンタクト",

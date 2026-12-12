@@ -69,6 +69,7 @@ export type GdbState = {
   title:string|null; livePageHex:string|null; frameHex:string|null
 }
 export type GdbActions = {
+  complete(prefix:string):Promise<string[]>
   pause():Promise<void>; command(text:string):Promise<void>; toggleBreak(line:number):Promise<void>
   inspect(expr:string):Promise<void>; resume(kind:ResumeKind):Promise<void>
   writePage(field:PageField, hex:string):Promise<void>

@@ -1,202 +1,242 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import {safeContactUrl,safeProjectUrl} from "@/homeboot/siteFrame";
+import { safeContactUrl, safeProjectUrl } from "@/homeboot/siteFrame";
+import { useSiteContent } from "@/homeboot/useSiteContent";
+import { cvHref, pdfHref } from "@/lib/cvAssets";
 import type { Star } from "@/data/stars";
 
-const COLORS: Record<Star["color"], { core: string; glow: string }> = {
-  pink: { core: "var(--pink)", glow: "rgba(var(--pink-rgb)," },
-  cyan: { core: "var(--cyan)", glow: "rgba(var(--cyan-rgb)," },
-  violet: { core: "var(--violet)", glow: "rgba(var(--violet-rgb)," },
-  yellow: { core: "var(--yellow)", glow: "rgba(var(--yellow-rgb)," },
+type CardContent = {
+  star: Star;
+  note?: { body: string; foot: string };
 };
 
-/** 单颗星：按钮语义，hover/focus/tap 展开气泡卡。 */
-export default function StarNode({
-  star, note, isMobile,
-  open,
-  onToggle,
-  onClose,
-}: {
+type Props = CardContent & {
   isMobile: boolean;
-  star: Star; note?:{body:string;foot:string};
-  open: boolean;
+  active: boolean;
+  pinned: boolean;
+  link?: { id: string; label: string };
+  onPreview: (show: boolean) => void;
   onToggle: () => void;
   onClose: () => void;
-}) {
-  const c = COLORS[star.color];
-  const [hover, setHover] = useState(false);
+};
+
+// Keep the card adjacent to its trigger (including the pointer's route to it)
+// and in DOM tab order. Convert viewport pixels back into the scaled sky layer.
+function positionCard(trigger: HTMLButtonElement, card: HTMLDivElement) {
+  const sky = trigger.closest("#sky");
+  const origin = trigger.parentElement;
+  if (!sky || !origin || !trigger.offsetWidth) return;
+  const box = trigger.getBoundingClientRect(), anchor = origin.getBoundingClientRect();
+  const bounds = sky.getBoundingClientRect();
+  const scale = box.width / trigger.offsetWidth;
+  if (!scale) return;
+  const nav = sky.parentElement?.querySelector(".nav-shell");
+  const left = Math.max(0, bounds.left) + 12, right = Math.min(innerWidth, bounds.right) - 12;
+  const top = Math.max(bounds.top, nav?.getBoundingClientRect().bottom ?? 0) + 8;
+  const bottom = Math.min(innerHeight, bounds.bottom) - 12;
+  const width = Math.min(344 * scale, right - left);
+  const above = box.top - top, below = bottom - box.bottom;
+  const side = Math.max(above, below) < 300 && Math.max(box.left - left, right - box.right) >= width;
+  const maxHeight = side ? bottom - top : Math.min(bottom - top, Math.max(above, below));
+  card.style.width = `${width / scale}px`;
+  card.style.maxHeight = `${Math.max(0, maxHeight) / scale}px`;
+  const height = card.getBoundingClientRect().height;
+  // Overlap the invisible hit area by 1px so fractional pixels leave no gap.
+  const x = side ? (box.left - left >= width ? box.left - width + 1 : box.right - 1) : anchor.left - width / 2;
+  const y = side ? anchor.top - height / 2 : above > below ? box.top - height + 1 : box.bottom - 1;
+  card.style.left = `${(Math.max(left, Math.min(x, right - width)) - anchor.left) / scale}px`;
+  card.style.top = `${(Math.max(top, Math.min(y, bottom - height)) - anchor.top) / scale}px`;
+}
+
+function keepFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== "Tab") return;
+  const items = event.currentTarget.querySelectorAll<HTMLElement>("button, a[href]");
+  const first = items[0], last = items[items.length - 1];
+  if (event.target === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
+export default function StarNode({ star, note, isMobile, active, pinned, link, onPreview, onToggle, onClose }: Props) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const [portalHost, setPortalHost] = useState<Element | null>(null);
   const bindHost = useCallback((node: HTMLDivElement | null) => {
     if (node && isMobile) setPortalHost(node.closest("[data-guest-site]") ?? node.ownerDocument.body);
   }, [isMobile]);
   const [visited, setVisited] = useState(false);
-  // 移动端触屏的 hover/focus 会粘住（按钮不会失焦），只认 open，否则卡片关不掉
-  const active = open || (!isMobile && hover);
-  const showCard = visited || active;
-  // Keep a previously opened card mounted so its close transition can finish.
   if (active && !visited) setVisited(true);
-  const sx = isMobile && star.mx != null ? star.mx : star.x;
-  const sy = isMobile && star.my != null ? star.my : star.y;
 
-  // Esc 关闭
+  const dismiss = useCallback(() => {
+    if (isMobile || panel.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+    onClose();
+  }, [isMobile, onClose]);
+
   useEffect(() => {
     if (!active) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setHover(false);
-        if (open) onClose();
-      }
-    };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") dismiss(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, open, onClose]);
+  }, [active, dismiss]);
 
-  // 气泡卡朝向：星在右半屏往左弹，左半屏往右弹；太靠上往下，太靠下往上
-  const flipX = sx > 55;
-  const flipY = sy > 55;
+  useLayoutEffect(() => {
+    const button = trigger.current, card = panel.current;
+    if (!active || !button || !card) return;
+    if (isMobile) {
+      closeButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    const place = () => positionCard(button, card);
+    place();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    observer?.observe(card);
+    observer?.observe(button);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place);
+    };
+  }, [active, isMobile, portalHost, star.x, star.y]);
+
+  const color = `var(--${star.color})`;
+  const card = (visited || active) && (
+    <div
+      key={isMobile ? "sheet" : "popover"}
+      ref={panel}
+      id={id}
+      role="dialog"
+      aria-label={star.label}
+      aria-modal={isMobile || undefined}
+      inert={!active}
+      hidden={!active}
+      className={`star-panel ${isMobile ? "star-card-mobile" : "star-card"}`}
+      data-open={active}
+      style={{ "--star-color": color } as CSSProperties}
+      onKeyDown={isMobile ? keepFocus : undefined}
+      onTouchStart={event => {
+        const point = event.touches[0];
+        const scrolled = (event.target as Element).closest(".star-details")?.scrollTop;
+        touch.current = event.touches.length === 1 && !scrolled ? { x: point.clientX, y: point.clientY } : null;
+      }}
+      onTouchEnd={event => {
+        const start = touch.current, point = event.changedTouches[0];
+        touch.current = null;
+        if (!start || !point) return;
+        const dy = point.clientY - start.y;
+        if (dy > 52 && dy > Math.abs(point.clientX - start.x)) dismiss();
+      }}
+    >
+      {active && <>
+        <div className="star-heading">
+          <div>
+            <p>{star.kicker}</p>
+            <h3>{star.content.title}</h3>
+          </div>
+          <button type="button" ref={closeButton} aria-label="Close star card" onClick={dismiss}>×</button>
+        </div>
+        <CardBody star={star} note={note} />
+        {link && <a className="star-destination" href={`#${link.id}`} data-flight-source={star.id}
+          onClick={event => {
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onClose();
+          }}>
+          {link.label}<span aria-hidden="true">↓</span>
+        </a>}
+      </>}
+    </div>
+  );
 
   return (
     <div
       ref={bindHost}
       className="anim-star-drift absolute"
-      style={{ left: `${sx}%`, top: `${sy}%`, animationDelay: `${star.drift}s`, zIndex: active ? 30 : 10 }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
+      style={{ left: `${star.x}%`, top: `${star.y}%`, zIndex: active ? 30 : 10 }}
+      onMouseEnter={() => onPreview(true)}
+      onMouseLeave={event => {
+        if (!event.currentTarget.contains(document.activeElement)) onPreview(false);
+      }}
+      onFocus={() => onPreview(true)}
       onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setHover(false);
+        if (isMobile || !active || event.currentTarget.contains(event.relatedTarget)) return;
+        if (event.relatedTarget) onClose();
+        else onPreview(false);
       }}
     >
       <button
+        type="button"
+        ref={trigger}
         data-site-star={star.id}
         aria-expanded={active}
-        aria-label={`${star.label}: ${open ? "collapse" : "expand"}`}
+        aria-controls={visited || active ? id : undefined}
+        aria-haspopup="dialog"
+        aria-label={`${star.label}: ${pinned ? "collapse" : active ? "pin" : "expand"}`}
         onClick={onToggle}
-        className="group relative block cursor-pointer border-0 bg-transparent p-3"
-        style={{ transform: "translate(-50%, -50%)" }}
+        className="star-trigger"
+        style={{ "--star-color": color, "--star-size": `${star.size}px` } as CSSProperties}
       >
-        {/* 星环（激活时扩散） */}
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 top-1/2 rounded-full border-2 transition-all duration-500"
-          style={{
-            width: star.size * 2.4,
-            height: star.size * 2.4,
-            transform: `translate(-50%,-50%) scale(${active ? 1 : 0.3})`,
-            borderColor: `${c.glow}${active ? 0.7 : 0})`,
-            boxShadow: active ? `0 0 30px ${c.glow}0.5)` : "none",
-          }}
-        />
-        {/* 四角星体 */}
-        <span
-          aria-hidden="true"
-          className={`sparkle block transition-transform duration-300 ${star.featured ? "anim-twinkle" : ""}`}
-          style={{
-            width: star.size,
-            height: star.size,
-            background: c.core,
-            transform: `scale(${active ? 1.35 : 1}) rotate(${active ? 45 : 0}deg)`,
-            boxShadow: `0 0 ${star.size}px ${c.glow}0.9), 0 0 ${star.size * 2}px ${c.glow}0.4)`,
-            animationDelay: `${star.drift}s`,
-          }}
-        />
-        {/* 星名小注 */}
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap font-pixel text-[10px] tracking-[0.2em] transition-opacity"
-          style={{ color: c.core, opacity: active || star.featured ? 0.95 : 0.55 }}
-        >
-          {star.kicker}
+        <span aria-hidden="true" className="star-face" style={{ animationDelay: `${star.drift}s` }}>
+          <span className="sparkle" style={{ background: color }} />
+          <span className="star-kicker">{star.kicker}</span>
         </span>
       </button>
 
-      {/* 气泡卡：桌面原位弹出；移动端 Portal 到 body 屏幕居中（避开 transformed 祖先） */}
-      {showCard && (isMobile && portalHost ? (
-        createPortal(
-          <>
-            <div
-              className="star-card-backdrop"
-              data-open={active}
-              onClick={onClose}
-              aria-hidden="true"
-            />
-            <div role="dialog" aria-label={star.label} inert={!active} className="star-card-mobile" data-open={active}>
-              <CardBody star={star} note={note} color={c.core} />
-            </div>
-          </>,
-          portalHost
-        )
-      ) : (
-        <div
-          role="dialog"
-          aria-label={star.label}
-          inert={!active}
-          className="star-card"
-          style={{
-            [flipX ? "right" : "left"]: "50%",
-            [flipY ? "bottom" : "top"]: "calc(100% + 14px)",
-            transformOrigin: `${flipX ? "right" : "left"} ${flipY ? "bottom" : "top"}`,
-            zIndex: 60,
-          }}
-          data-open={active}
-        >
-          <CardBody star={star} note={note} color={c.core} />
-        </div>
-      ))}
+      {card && (isMobile && portalHost ? createPortal(<>
+        {active && <div className="star-card-backdrop" data-open="true" onClick={dismiss} aria-hidden="true" />}
+        {card}
+      </>, portalHost) : card)}
     </div>
   );
 }
 
-function CardBody({ star, color, note }: { star: Star; color: string; note?:{body:string;foot:string} }) {
+function CvDownloads() {
+  const page = useSiteContent();
+  return (
+    <div className="star-downloads">
+      <a href={pdfHref} download="cv.pdf">PDF <span aria-hidden="true">↓</span></a>
+      <a href={cvHref("md", page)} download="cv.md">Markdown <span aria-hidden="true">↓</span></a>
+      <a href={cvHref("txt", page)} download="cv.txt">TXT <span aria-hidden="true">↓</span></a>
+    </div>
+  );
+}
+
+function CardBody({ star, note }: CardContent) {
   const ct = star.content;
   return (
-    <div
-      className="w-[78vw] max-w-xs rounded-2xl border p-4 backdrop-blur-md sm:w-72 sm:max-w-none"
-      style={{
-        background: "rgba(var(--bg3-rgb),.88)",
-        borderColor: color,
-        boxShadow: `0 8px 40px -8px ${color}55, 0 0 0 1px ${color}22`,
-      }}
-    >
-      <p className="font-pixel text-[10px] tracking-[0.3em]" style={{ color }}>{star.kicker}</p>
-      <h3 className="mt-1 font-black text-white">{ct.title}</h3>
-
-      {note?.body&&<p className="mt-2 whitespace-pre-line text-[13px]">{note.body}</p>}
-      {ct.kind === "text" && (
-        <>
-          <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed" style={{ color: "var(--muted)" }}>{ct.body}</p>
-          {ct.foot && <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--faint)" }}>{ct.foot}</p>}
-        </>
-      )}
-
-      {ct.kind === "list" && (
-        <ul className="mt-2 space-y-1.5">
-          {ct.items.map((it,i) => {
-            const url=safeProjectUrl(it.url);return (
-            <li key={i}>
-              <a href={url} target={url?"_blank":undefined} rel="noreferrer" className="group text-[13px] no-underline">
-                <span className="font-mono font-bold text-white group-hover:underline">{it.name}{url&&" ↗"}</span>{" "}
-                <span style={{ color: "var(--muted)" }}>{it.desc}</span>
-              </a>
-            </li>
-          )})}
-        </ul>
-      )}
-
-      {ct.kind === "links" && (
-        <ul className="mt-2 space-y-1.5">
-          {ct.links.map((l,i) => {
-            const url=safeContactUrl(l.url);return (
-            <li key={i}>
-              <a href={url} target={url&&!url.startsWith("mailto:")?"_blank":undefined} rel="noreferrer" className="group flex justify-between text-[13px] no-underline">
-                <span className="font-pixel text-[10px] tracking-widest" style={{ color }}>{l.label}</span>
-                <span className="font-mono text-white group-hover:underline">{l.handle}{url&&" ↗"}</span>
-              </a>
-            </li>
-          )})}
-        </ul>
-      )}
-      {note?.foot&&<p className="mt-2 text-[11px]">{note.foot}</p>}
+    <div className="star-details">
+      {note?.body && <p>{note.body}</p>}
+      {ct.kind === "cv" && <CvDownloads />}
+      {ct.kind === "text" && <>
+        <p>{ct.body}</p>
+        {ct.foot && <small>{ct.foot}</small>}
+      </>}
+      {ct.kind === "list" && <ul>
+        {ct.items.slice(0, 3).map((item, i) => {
+          const url = safeProjectUrl(item.url);
+          return <li key={i}>
+            <a href={url} target={url ? "_blank" : undefined} rel="noreferrer">
+              <strong>{item.name}{url && " ↗"}</strong>
+              {item.desc}
+            </a>
+          </li>;
+        })}
+      </ul>}
+      {ct.kind === "links" && <ul>
+        {ct.links.map((item, i) => {
+          const url = safeContactUrl(item.url);
+          return <li key={i}>
+            <a href={url} target={url && !url.startsWith("mailto:") ? "_blank" : undefined} rel="noreferrer" className="star-contact">
+              {item.label}
+              <strong>{item.handle}{url && " ↗"}</strong>
+            </a>
+          </li>;
+        })}
+      </ul>}
+      {note?.foot && <small>{note.foot}</small>}
     </div>
   );
 }

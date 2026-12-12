@@ -32,7 +32,7 @@ function page({stored=new Map(),hidden=false,local=false,idle=true,blocked=false
   return {
     win,jobs,stored,controller,
     get reads(){return reads},get listeners(){return listeners.size},get storageAccess(){return storageAccess},
-    schedule(open=false,prepare=async()=>{reads++}){return scheduleDebuggerPrewarm(win,controller.signal,open,prepare)},
+    schedule(immediate=false,prepare=async()=>{reads++}){return scheduleDebuggerPrewarm(win,controller.signal,immediate,prepare)},
     visibility(hidden){document.hidden=hidden;for(const fn of [...listeners])fn()},
     flush(){for(const [handle,job] of [...jobs]){jobs.delete(handle);job.callback()}},
   }
@@ -56,11 +56,11 @@ test('a first visit never prepares the debugger; only the one-bit marker makes t
   assert.equal(next.reads,1)
 })
 
-test('opening the console starts immediately, bypasses storage, and supersedes a previously queued idle callback',()=>{
+test('selecting a debugger action can start preparation immediately without checking past use',()=>{
   const p=page();rememberDebuggerUse(p.win)
   const stop=p.schedule(),stale=p.jobs.get(0).callback
   const before=p.storageAccess
-  stop() // effect cleanup when consoleOpen changes
+  stop()
   p.schedule(true)
   assert.equal(p.reads,1);assert.equal(p.storageAccess,before)
   assert.equal(p.jobs.size,0);assert.equal(p.listeners,0)
@@ -68,7 +68,7 @@ test('opening the console starts immediately, bypasses storage, and supersedes a
   const first=page()
   first.schedule(true)
   assert.equal(first.reads,1);assert.equal(first.storageAccess,0)
-  assert.equal(first.stored.size,0,'opening the shell alone is not past debugger use')
+  assert.equal(first.stored.size,0,'preparing the debugger alone is not past debugger use')
 })
 
 test('background tabs cancel idle work and start once after returning to visibility',()=>{
@@ -134,7 +134,7 @@ test('a failed prewarm is handled once without leaking listeners or retrying on 
   p.schedule(true);assert.equal(p.reads,1,'a later explicit console action remains possible')
 })
 
-test('data saver defers speculative debugger downloads at idle and on opening the shell',()=>{
+test('data saver defers speculation at idle and when prefilling a debugger command',()=>{
   const p=page()
   rememberDebuggerUse(p.win)
   p.schedule()
@@ -146,4 +146,22 @@ test('data saver defers speculative debugger downloads at idle and on opening th
   p.win.navigator.connection.saveData=false
   p.schedule(true)
   assert.equal(p.reads,1)
+})
+
+test('limited memory, slow connections and coarse pointers skip both prewarm paths',()=>{
+  for(const constraints of [
+    {deviceMemory:4}, {deviceMemory:2},
+    ...['slow-2g','2g','3g'].map(effectiveType=>({connection:{effectiveType}})),
+    {coarse:true},
+  ]){
+    const p=page()
+    rememberDebuggerUse(p.win)
+    const {coarse,...navigator}=constraints
+    Object.assign(p.win.navigator,navigator)
+    p.win.matchMedia=query=>({matches:!!coarse&&query==='(pointer: coarse)'})
+    p.schedule();p.flush();p.schedule(true)
+    assert.equal(p.reads,0,JSON.stringify(constraints))
+    assert.equal(p.listeners,0)
+    assert.equal(p.jobs.size,0)
+  }
 })

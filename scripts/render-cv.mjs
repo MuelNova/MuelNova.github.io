@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import {
   cliCmds, cv, heroRole, interests, profile, projects, sideProjects, skills,
 } from "../src/data/content.ts";
@@ -14,20 +13,20 @@ const host = "zm.md";
 export function renderMarkdown() {
   const link = url => `[${displayUrl(url)}](${url})`;
   const entries = list => list.map(project =>
-    `- **[${project.name}](${project.url})**${stars(project)} — ${project.cvDesc ?? project.desc}`
+    `- [${project.name}](${project.url})${stars(project)}: ${project.cvDesc ?? project.desc}`
   ).join("\n");
-  const timeline = rows => ["| Dates | Role or degree | Organization |", "| --- | --- | --- |",
+  const timeline = (rows, columns) => [`| Dates | ${columns} |`, "| --- | --- | --- |",
     ...rows.map(entry => `| ${entry.year} | ${entry.title} | ${entry.desc} |`),
   ].join("\n");
   return [
-    `# ${profile.name} — ${profile.alias} / ${profile.legalName}`,
-    `**${heroRole}** · ${profile.cvTagline} · ${profile.motto}`,
-    `- 📧 ${profile.email} · 🐙 ${link(profile.github)} · ✍️ ${link(profile.blogPublic)} · 🐦 ${link(profile.twitter)}\n- 🔐 GPG: \`${profile.gpg}\``,
-    "## Experience and education", timeline([...cv.experience, ...cv.education]),
-    cv.internshipNote, cv.ctfResult,
-    "## Interests", interests.map(i => `- **${i.title}** — ${i.desc}`).join("\n"),
-    "## Projects", entries(projects), "## Side Quests", entries(side),
-    "## Skills", skills.map(s => `- **${s.group}**: ${s.items.join(" / ")}`).join("\n"),
+    `# ${profile.legalName} (${profile.name} / ${profile.alias})`,
+    heroRole,
+    `<${profile.email}> · ${links.map(link).join(" · ")}\n\nGPG: \`${profile.gpg}\``,
+    "## Experience", timeline(cv.experience, "Role | Organization"), cv.internshipNote,
+    "## Education", timeline(cv.education, "Degree | University"), cv.ctfResult,
+    "## Research interests", interests.map(i => `- ${i.title}: ${i.desc}`).join("\n"),
+    "## Projects", entries(projects), "## Side projects", entries(side),
+    "## Skills", skills.map(s => `- ${s.group}: ${s.items.join(", ")}`).join("\n"),
     `---\n*${host} · ${cv.year}*\n`,
   ].join("\n\n");
 }
@@ -40,7 +39,7 @@ const environment = [
   ["OS", skills[2].items.slice(0, 2)], ["WEB", skills[3].items],
 ];
 const seeAlso = "curl(1), wget(1), zm.md(1)";
-const synopsis = [cliCmds[0].cmd, cliCmds[1].cmd, `curl -L ${host}/pdf`];
+const synopsis = [cliCmds[0].cmd, cliCmds[1].cmd, `curl -L ${host}/pdf -o cv.pdf`];
 
 export function pdfModel() {
   return {command, year: cv.year, author: profile.name, sections: [
@@ -77,7 +76,7 @@ export function renderText() {
   append("NAME", [cv.nameLine, nameLine]);
   append("SYNOPSIS", synopsis.map(cyan));
   append("DESCRIPTION", cv.description.map(value => "· " + value));
-  append("PROJECTS", projectsAt(projects, 23));
+  append("PROJECTS", projectsAt(projects, 28));
   append("SIDE QUESTS", projectsAt(side, 16));
   append("ENVIRONMENT", environment.map(([name, items]) => name.padEnd(12) + items.join(", ")));
   append("FILES", [...links.map(url => underline(displayUrl(url)) + (url === profile.blogPublic ? "          " + cv.blogNote : "")),
@@ -86,9 +85,4 @@ export function renderText() {
   const head = `  ${command}                   User Commands                  ${command}`;
   const foot = `${host}(1)                      ${cv.year}                         ${command}`;
   return `\x1b[1m\x1b[38;5;213m\n${banner}\n${reset}\n${head}\n\n${blocks.join("\n\n")}\n\n${foot}\n`;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === "--pdf-model") console.log(JSON.stringify(pdfModel()));
-  else throw Error("Usage: node scripts/render-cv.mjs --pdf-model");
 }

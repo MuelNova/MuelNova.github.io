@@ -1,0 +1,4 @@
+/* Override the stars' inline animation shorthand without resetting their clocks. */
+.sky-dust:not([data-dust-active]) :is(.star-dust, .anim-glow, .shooting-star) {
+  animation-play-state: paused !important;
+}

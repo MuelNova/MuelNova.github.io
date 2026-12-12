@@ -1,0 +1,67 @@
+.skill-index {
+  container-type: inline-size;
+  border-bottom: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+
+/* Keep the old class hooks for guest styles, without their glass surfaces. */
+.skill-index .skill-row {
+  display: grid;
+  gap: .75rem 1.5rem;
+  align-items: baseline;
+  padding-block: clamp(1.4rem, 3.65cqi, 2.25rem);
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.skill-row h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  min-width: 0;
+  color: var(--display-ink);
+  font: 630 clamp(1.35rem, 2.9cqi, 1.85rem)/1.3 var(--font-prose);
+  letter-spacing: -.02em;
+}
+
+.skill-row h3 span {
+  flex: none;
+  color: var(--sig);
+  font: 400 .75rem/1 var(--font-mono);
+  letter-spacing: .04em;
+}
+
+.skill-row ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem 1.6rem;
+  overflow: clip;
+  color: var(--t1);
+  font: 400 clamp(.88rem, 1.75cqi, 1rem)/1.65 var(--font-mono);
+}
+
+.skill-row .chip-star {
+  position: relative;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Clip leading separators whenever the items wrap to a new line. */
+.skill-row li::before {
+  content: "";
+  position: absolute;
+  left: -.9rem;
+  top: .72em;
+  width: .22rem;
+  height: .22rem;
+  border-radius: 50%;
+  background: var(--t3);
+}
+
+@container (min-width: 39rem) {
+  .skill-index .skill-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr); }
+}
