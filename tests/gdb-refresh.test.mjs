@@ -362,6 +362,34 @@ test('field writes are bounded, verified against the inferior and independent fr
   }finally{t.close()}
 })
 
+test('prompt repetition belongs to a successful action in this attachment only',async()=>{
+  const t=await fixture('attach',true),s=t.session
+  const inert=async()=>{
+    assert.equal(t.state.repeatCommand,'')
+    const before=t.requests.length
+    await s.command('')
+    assert.equal(t.requests.length,before,'an unarmed Enter sends no MI requests')
+  }
+  try{
+    await inert()
+    await s.command('p page.stars')
+    await s.complete('p page.s')
+    const start=t.requests.length
+    await s.command(' ')
+    assert.deepEqual(t.requests.slice(start),['-interpreter-exec console "p page.stars"'])
+    await s.command('set var page.title[0] = 78')
+    await inert()
+    await s.command('list draw_title')
+    assert.equal(t.state.repeatCommand,'list')
+    await s.toggleBreak(12)
+    await inert()
+    await s.command('p page.stars')
+    await s.detach()
+    await s.restart('attach')
+    await inert()
+  }finally{t.close()}
+})
+
 test('CLI errors and MI notifications cannot hide a target write',async()=>{
   const t=await fixture()
   try{
@@ -371,6 +399,7 @@ test('CLI errors and MI notifications cannot hide a target write',async()=>{
     t.notifyNextWrite()
     await t.session.command('show version')
     assert.equal(hexField(t.state.livePageHex,'stars'),'0c')
+    assert.equal(t.state.repeatCommand,'','a reported mutation must disarm even a normally read-only command')
   }finally{t.close()}
 })
 

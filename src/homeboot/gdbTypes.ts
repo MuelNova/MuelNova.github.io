@@ -62,7 +62,7 @@ export function updateStartup(previous: GdbStartup, update: StartupUpdate): GdbS
 export type GdbState = {
   status:'loading'|'stopped'|'running'|'exited'|'error'; error:string; startup: GdbStartup
   pluginStatus:PluginStatus
-  startAt:StartAt; inferiorPid:string|null; prompt?:string; log:string[]; source:string; line:number|null; func:string; address:string
+  startAt:StartAt; inferiorPid:string|null; prompt?:string; repeatCommand:string; log:string[]; source:string; line:number|null; func:string; address:string
   breakpoints:{id:string;line:number|null;address:string}[]
   registers:{name:string;value:string}[]
   memory:{expr:string;address:string;hex:string}|null; busy:boolean
@@ -77,4 +77,4 @@ export type GdbActions = {
 export type GdbDesk = GdbState & GdbActions & {
   close():void; restart(mode?:StartAt):void; suggestedCommand?:{id:number;text:string}; suggestCommand(text:string):void
 }
-export const emptyGdbState = ():GdbState => ({status:'loading',pluginStatus:'loading',error:'',startAt:'attach',inferiorPid:null,startup:emptyStartup(),log:[],source:'',line:null,func:'',address:'',breakpoints:[],registers:[],memory:null,busy:true,title:null,livePageHex:null,frameHex:null})
+export const emptyGdbState = ():GdbState => ({status:'loading',pluginStatus:'loading',error:'',startAt:'attach',inferiorPid:null,repeatCommand:'',startup:emptyStartup(),log:[],source:'',line:null,func:'',address:'',breakpoints:[],registers:[],memory:null,busy:true,title:null,livePageHex:null,frameHex:null})

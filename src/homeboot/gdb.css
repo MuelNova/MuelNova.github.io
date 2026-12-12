@@ -70,12 +70,6 @@
 .gd-phases li::before {content:"";width:6px;height:6px;border-radius:50%;border:1px solid currentColor;}
 .gd-phases [aria-current] {color:var(--gd-cursor);}
 .gd-phases [aria-current]::before {background:currentColor;}
-.gd-shell-welcome {display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:.45rem .85rem;color:var(--gd-sub);background:#161421;}
-.gd-shell-welcome button {padding:.35rem .6rem;border:1px solid #90ffd43b;border-radius:.35rem;color:var(--gd-cursor);}
-@media(max-height:620px),(max-width:540px) {
-  .gd-shell-welcome span {display:none;}
-  .gd-shell-welcome {padding:.15rem .6rem;}
-}
 .gd-boot-head {display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.2rem .75rem;}
 .gd-boot-head strong {color:var(--gd-cursor); font-weight:600;}
 .gd-boot-time,.gd-boot-transfer span {font-variant-numeric:tabular-nums; color:var(--gd-sub); white-space:nowrap;}
@@ -317,15 +311,14 @@ html:has(#site-debug-panel:not([hidden]) .gdb-dock[data-fullscreen]) {overflow:h
 .gdb-dock[data-layout=strip] .gd-sidebar {order:-1;border:0;border-bottom:1px solid var(--gd-rule);}
 .gdb-dock[data-layout=strip] .gd-action-list {grid-template-columns:1fr 1fr;padding:.2rem .45rem;}
 .gdb-dock[data-layout=strip] .gd-action-list>button {min-height:2rem;padding:.18rem;align-items:center;justify-content:center;}
-.gdb-dock[data-layout=strip] :is(.gd-side-heading,.gd-action-list>button span),
-.gdb-dock[data-layout=strip][data-sidebar=open] .gd-shell-welcome {display:none;}
+.gdb-dock[data-layout=strip] :is(.gd-side-heading,.gd-action-list>button span) {display:none;}
 /* In landscape the prompt and shortcuts must share the limited vertical space. */
 @media (min-width:480px) and (max-height:600px) {
   .site-debug-dock:not([data-window-custom]) #site-debug-panel>.gdb-dock[data-mode=shell]:not([data-fullscreen]) {
     max-height:max(5.7rem,var(--panel-limit));
     & .gd-header {min-height:2rem;padding-block:0;}
     & .gd-controls:not(:empty) {order:0;flex-basis:auto;border:0;padding:0;}
-    & .gd-shell-welcome, & .gd-side-heading, & .gd-action-list>button span {display:none;}
+    & .gd-side-heading, & .gd-action-list>button span {display:none;}
     &[data-sidebar=open] .gd-workspace {grid-template:minmax(0,1fr) / minmax(0,1fr) 7.5rem;}
     & .gd-sidebar {order:0;border:0;}
     & .gd-action-list {grid-template-columns:1fr;gap:.15rem;padding:.1rem .3rem;}

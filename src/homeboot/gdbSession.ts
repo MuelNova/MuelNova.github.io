@@ -11,6 +11,7 @@ import {siteFieldRange} from './siteLayout.ts'
 import {titleCapacity} from './titleField.ts'
 import {normalizeGdbPrompt} from './terminalColors.ts'
 import {refreshForCommand,isPageWrite} from './gdbRefresh.ts'
+import {nextGdbCommand} from './gdbRepeat.ts'
 import {pwndbgBootstrap} from './pwndbgBootstrap.ts'
 import {auditedGdbIndex,gdbLaunchCommand,guestConsoleLines,kernelProgress,miConsoleAdapter} from './guestBoot.ts'
 import {createFileTimeEstimate,emptyGdbState,emptyStartup,updateStartup,type StartupUpdate,type GdbState,type ResumeKind,type StartAt,type GdbActions} from './gdbTypes.ts'
@@ -168,14 +169,14 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     ])
     if(id!==refreshId||signal.aborted)return
     patch({status:'stopped',func:str(f.func),address:str(f.addr),line:/zm\.c$/.test(str(f.file)||str(f.fullname))?Number(str(f.line))||null:null,
-      registers,breakpoints:breaks,...views,busy:false})
+      registers,breakpoints:breaks,...views,busy:!!activeAction})
   }
   async function onStop(r:MiRecord){
     const reason=str(r.data.reason)
     if(reason.startsWith('exited')){
       if(reason!=='exited-normally')throw Error('zm.md exited abnormally: '+reason)
       targetReady=false;attached=false
-      patch({status:'exited',busy:false,line:null,address:'',func:'',registers:[],memory:null,livePageHex:null})
+      patch({status:'exited',busy:false,repeatCommand:'',line:null,address:'',func:'',registers:[],memory:null,livePageHex:null})
     }else await sync(r.data.frame)
   }
   // This callback runs when a complete frame has actually crossed the guest
@@ -202,7 +203,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
       const pid=Number(str(r.data.pid))
       if(Number.isSafeInteger(pid)&&pid>0&&(expectedPid===null||pid===expectedPid)){
         if(!daemon&&lastPid!==pid){display.reset();localFrame=null}
-        attached=true;lastPid=pid;expectedPid=null;daemon?.setPid(pid);patch({inferiorPid:String(pid)})
+        attached=true;lastPid=pid;expectedPid=null;daemon?.setPid(pid);patch({inferiorPid:String(pid),repeatCommand:''})
       }
     }
     // An earlier inferior's async records cannot complete a new attachment.
@@ -286,15 +287,24 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
     }).finally(()=>{detaching=undefined})
     return detaching
   }
-  function action(fn:()=>Promise<unknown>,strict=false):Promise<void>{
+  // Only an accepted action can arm Enter. Publish its continuation together
+  // with the ready prompt, never while the previous stop is being refreshed.
+  function action(fn:()=>Promise<string|void>,strict=false):Promise<void>{
     if(!ready||detaching||closing||restarting||activeAction||signal.aborted||state.status!=='stopped'||state.busy){
       return strict?Promise.reject(Error('Wait for the debugger to stop before editing the page.')):Promise.resolve()
     }
-    patch({busy:true})
-    const work=Promise.resolve().then(fn).then(()=>{},e=>{if(!signal.aborted)log(msg(e));if(strict)throw e})
+    const pid=state.inferiorPid
+    let repeatCommand=''
+    patch({busy:true,repeatCommand:''})
+    const work=Promise.resolve().then(fn).then(next=>{
+      if(next&&pid&&pid===state.inferiorPid)repeatCommand=next
+    },e=>{if(!signal.aborted)log(msg(e));if(strict)throw e})
     activeAction=work.finally(()=>{
       activeAction=undefined
-      if(!parked&&state.status==='stopped'&&(state.busy||pendingLog.length))patch({busy:false})
+      if(parked)return
+      if(detaching||restarting||closing)repeatCommand=''
+      if(state.status==='stopped')patch({busy:false,repeatCommand})
+      else if(state.status==='running'&&repeatCommand)patch({repeatCommand})
     })
     return activeAction
   }
@@ -540,7 +550,7 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
         return results.filter(line=>line.startsWith(text)&&(opPattern.test(line)||/^set(?:$| var)/.test(line)))
           .map(line=>indent+line)
       },
-      resume(kind){return action(async()=>{await execute(execNames[kind])})},
+      resume(kind){return action(async()=>{await execute(execNames[kind]);return kind})},
       inspect(expr){return action(async()=>{if(!validText(expr,250))throw Error('Invalid address expression.');const m=await memory(expr);memoryExpr=expr;patch({memory:m})})},
       writePage(field,hex){return action(async()=>{
         if(!Object.hasOwn(pageFields,field))throw Error('Unknown page field.')
@@ -563,13 +573,17 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
         pointsRevision++
         patch({breakpoints:await points()})
       })},
-      command(input){return action(async()=>{
-        const text=input.trim()
-        if(!validText(text,text.startsWith('set ')?49152:512))throw Error('Enter one GDB command within the input limit.')
-        log((state.prompt||'')+' '+text)
-        if(!opPattern.test(text)&&!isPageWrite(text))throw Error('This session debugs zm.md. Use break, context, telescope, x, or set var page.')
-        if(execPattern.test(text))await execute('-interpreter-exec console '+quote(text))
-        else{
+      command(input){
+        const typed=input.trim(),text=typed||state.repeatCommand
+        if(!text)return Promise.resolve()
+        return action(async()=>{
+          if(!validText(text,text.startsWith('set ')?49152:512))throw Error('Enter one GDB command within the input limit.')
+          log((state.prompt||'')+(typed?' '+typed:''))
+          if(!opPattern.test(text)&&!isPageWrite(text))throw Error('This session debugs zm.md. Use break, context, telescope, x, or set var page.')
+          if(execPattern.test(text)){
+            await execute('-interpreter-exec console '+quote(text))
+            return nextGdbCommand(text)
+          }
           const n=seenStop,mutation=mutationRevision,impact=refreshForCommand(text)
           try {await cli(text)}
           finally {
@@ -585,8 +599,9 @@ export async function openGdbSession(external:AbortSignal, onState:(s:GdbState)=
               else if(/\$(?:_+|\$?\d*)(?![\w$])/.test(memoryExpr))patch({memory:await readMemory()})
             }
           }
-        }
-      })}
+          if(mutation===mutationRevision)return nextGdbCommand(text,impact)
+        })
+      }
     }
   }catch(e){if(!signal.aborted)fail(e);throw signal.reason??e}
 }

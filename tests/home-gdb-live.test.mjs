@@ -364,6 +364,29 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     assert.equal(pluginTransitions.filter(e=>e.status==='loading').length,1)
     t.diagnostic('Interactive commands '+JSON.stringify({version:metrics.firstResponse,context:metrics.firstPwndbgCommand,telescopeMs:metrics.telescopeMs}))
 
+    // Empty Enter must use the debugger's cursor, not replay the address or
+    // reconstruct a source page from the React inspector.
+    for(const offset of [0n,3n,6n]){
+      start=[...state.log]
+      await session.command(offset===0n?'x/3bx &page':'')
+      const addresses=recent(start).match(/0x[0-9a-f]+/gi)??[]
+      assert.equal(BigInt(addresses[0]),pageAddress+offset, recent(start))
+      assert.equal(addresses.length,4,'one address and three bytes on every page')
+      assert.equal(state.repeatCommand,'x')
+    }
+    const listLines=async cmd=>{
+      const before=[...state.log]
+      await session.command(cmd)
+      const lines=Array.from(recent(before).matchAll(/^\s*(\d+)\s+/gm),m=>Number(m[1]))
+      assert.ok(lines.length>1,recent(before))
+      return lines
+    }
+    const firstLines=await listLines('list zm.c:30')
+    assert.ok(firstLines.includes(30))
+    assert.equal((await listLines(''))[0],firstLines.at(-1)+1)
+    assert.deepEqual(await listLines('list -'),firstLines)
+    assert.equal((await listLines('')).at(-1),firstLines[0]-1)
+
     // A missing symbol is an ordinary GDB diagnostic; subsequent commands
     // must keep working in the same stopped inferior.
     const diagnostic = 'home_symbol_that_does_not_exist'
@@ -371,6 +394,7 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     try { await session.command('print ' + diagnostic) } catch (error) { rejection = String(error) }
     await stop(s => /No symbol|not defined|unknown/i.test(rejection + '\n' + s.log.join('\n')), 'Seeing the GDB diagnostic')
     await atPrompt()
+    assert.equal(state.repeatCommand,'','an unsuccessful print cannot arm Enter')
 
     // The first continue without any user changes must publish the original
     // site and leave the guest alive, blocked for page events.
@@ -512,6 +536,7 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     assert.ok(phases.warm.some(x => x.stage === 'restart'))
     assert.equal(BigInt(state.address), entry)
     assert.equal(state.func, '_start')
+    assert.equal(state.repeatCommand,'','a restarted target has no repeat command')
     assert.ok(Number(state.inferiorPid) > 0)
     assert.notEqual(state.inferiorPid, initialPid, 'A warm restart starts a fresh inferior')
     if (firstTracer !== null) assert.equal(await readTracerPid(state.inferiorPid), debuggerPid, '-S replaces only the target and keeps the same tracer')
@@ -525,7 +550,14 @@ test('Pwndbg is ready at the first prompt, controls real site frames and retains
     await atPrompt()
     metrics.stepInstructionMs = Math.round(performance.now() - stepStart)
     assert.equal(BigInt(state.address), entry + 4n, 'First AArch64 instruction in this fixture falls through')
+    for(const cmd of ['','si','']){
+      const pc=state.address
+      await session.command(cmd)
+      await atPrompt()
+      assert.notEqual(state.address,pc,'each toolbar or typed step can be repeated at the new prompt')
+    }
     await session.command('break draw_title')
+    assert.equal(state.repeatCommand,'')
     assert.ok(state.breakpoints.length)
     await session.command('set var page.title[0] = 88')
     assert.equal(live().title, 'Xuel Nova')

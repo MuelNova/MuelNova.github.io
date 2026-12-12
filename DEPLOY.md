@@ -72,7 +72,7 @@ ZM_PWNDBG_RUNTIME=overlay ZM_PWNDBG_METRICS=/tmp/zm-pwndbg-overlay.json npm run 
 
 ### 预热和首次提示符
 
-首次访问时，仅阅读和跳转章节不会加载 Linux。鼠标在 **Open Console** 停留 200 ms 或键盘聚焦可提前启动 Linux；直接点击也能启动。仅使用 shell 不触发 Pwndbg 下载。选择 **Debug this page** 或 Actions 中的调试入口会预填命令，并可预热 Pwndbg。只有提交命令才会附加或重启目标。启动时面板区分文件、初始化和连接阶段，文件达到 100% 不表示已经可输入。
+首次访问时，仅阅读和跳转章节不会加载 Linux。鼠标在 **Open Console** 停留 200 ms 或键盘聚焦可提前启动 Linux；直接点击也能启动。仅使用 shell 不触发 Pwndbg 下载。在 **Actions** 中点 `debugger` 或 `debugger -S` 会预填命令，并可预热 Pwndbg。只有提交命令才会附加或重启目标。启动时面板区分文件、初始化和连接阶段，文件达到 100% 不表示已经可输入。
 
 成功进入提示符后，浏览器只记下使用标记，不保存 PID、命令或页面改动。回访时可在可见标签页空闲时启动 Linux 和预热 Pwndbg。省流量模式、粗指针设备、浏览器报告的慢速连接或不超过 4 GiB 内存的设备均跳过推测加载，明确点击和提交仍然可用。单文件离线演示仍直接启动内置 Linux；需要手选归档的启动器不会提前弹出文件选择框。前台启动失败可展开 **Boot log**，并用 **Back to shell** 回到原 shell。
 

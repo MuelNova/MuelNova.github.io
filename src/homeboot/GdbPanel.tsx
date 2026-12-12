@@ -1,7 +1,6 @@
 import { memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, KeyboardEvent, RefObject } from 'react'
 import type { GdbDesk, GdbStartup, StartupStage } from './gdbTypes'
-import {repeatableGdbCommand} from './gdbRepeat'
 import {usePromptCompletion} from './usePromptCompletion'
 import {debuggerCommand} from './debuggerCommand'
 import { colorCommand, multilineField, siteSections, textCommand, type ColorField, type TextField } from './liveEdits'
@@ -176,38 +175,29 @@ function ShellStartup({stage}:{stage:'linux'|'shell'}) {
   </div>
 }
 
-type CommandBox = {insert(text:string):void;focusWhenReady():void;rememberStep(line:string):void}
-function Console({mode,lines,promptText,enabled,showPrompt,rawInput,run,complete,box,covered,pid,suggest,starting}:{
+type CommandBox = {insert(text:string):void;focusWhenReady():void}
+function Console({mode,lines,promptText,enabled,showPrompt,rawInput,run,complete,box,covered,pid,repeat='',starting}:{
   mode:ConsoleMode;lines:string[];promptText:string;enabled:boolean;showPrompt:boolean;rawInput:boolean;
   complete:(prefix:string)=>Promise<string[]>
-  run:(input:string)=>Promise<void>;box:RefObject<CommandBox|null>;covered:boolean;pid?:string|null;suggest:Suggest
+  run:(input:string)=>Promise<void>;box:RefObject<CommandBox|null>;covered:boolean;pid?:string|null;repeat?:string
   starting?:'linux'|'shell'
 }) {
   const [inputs,setInputs]=useState({shell:'',gdb:''})
-  const [welcome,setWelcome]=useState(true)
   const input=inputs[mode], setInput=(s:string)=>setInputs(v=>({...v,[mode]:s}))
   const field=useRef<HTMLInputElement>(null),pendingFocus=useRef(false)
   const terminal=useRef<HTMLElement>(null),wantsFocus=useRef(false),sending=useRef(false)
-  const owner=mode==='gdb'&&pid?pid:null
-  const [last,setLast]=useState<{pid:string|null;line:string}>({pid:owner,line:''})
-  // Detach and -S reset only re-execution. Arrow-key history and drafts survive.
-  if(last.pid!==owner)setLast({pid:owner,line:''})
-  const repeat=owner&&last.pid===owner?last.line:''
   const histories=useRef({shell:{lines:[] as string[],pos:0,draft:''},gdb:{lines:[] as string[],pos:0,draft:''}})
   const history=histories.current[mode], follow=useRef(true)
   const prompt=useMemo(()=>terminalSpans(promptText),[promptText])
   const name=mode==='shell'?'Shell':'GDB'
-  const {matches,tab,cancel}=usePromptCompletion(field,mode+owner,enabled&&!rawInput&&!covered,complete,setInput)
-  useImperativeHandle(box,()=>({focusWhenReady(){pendingFocus.current=true},rememberStep(line){
-    setLast({pid:owner,line})
-    pendingFocus.current=true
-  },insert(text){
+  const {matches,tab,cancel}=usePromptCompletion(field,mode+(pid??''),enabled&&!rawInput&&!covered,complete,setInput)
+  useImperativeHandle(box,()=>({focusWhenReady(){pendingFocus.current=true},insert(text){
     setInputs(v=>({...v,[mode]:text}))
     const h=histories.current[mode];h.draft=text;h.pos=h.lines.length
     if(field.current?.closest('[hidden]'))return
     if(field.current?.closest('[inert]'))pendingFocus.current=true
     else field.current?.focus({preventScroll:true})
-  }}),[mode,owner])
+  }}),[mode])
   useEffect(()=>{
     const doc=terminal.current?.ownerDocument
     function moved(e:Event){
@@ -234,15 +224,11 @@ function Console({mode,lines,promptText,enabled,showPrompt,rawInput,run,complete
   function send(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     if(!enabled||covered||terminal.current?.closest('[hidden],[inert]')||(mode==='gdb'&&sending.current))return
-    const line=mode==='gdb'?input.trim()||repeat:input
-    if(!rawInput&&!line.trim())return
+    const line=mode==='gdb'?input.trim():input
+    if(!rawInput&&!line.trim()&&!repeat)return
     cancel()
-    if(mode==='shell')setWelcome(false)
-    if(mode==='gdb'){
-      sending.current=true
-      setLast({pid:owner,line:owner&&repeatableGdbCommand(line)?line:''})
-    }
-    if(!rawInput&&history.lines.at(-1)!==line)history.lines=[...history.lines.slice(-99),line]
+    if(mode==='gdb')sending.current=true
+    if(!rawInput&&line&&history.lines.at(-1)!==line)history.lines=[...history.lines.slice(-99),line]
     history.pos=history.lines.length; history.draft=''; follow.current=true
     if(e.currentTarget.contains(document.activeElement))wantsFocus.current=true
     setInput('')
@@ -276,12 +262,6 @@ function Console({mode,lines,promptText,enabled,showPrompt,rawInput,run,complete
     if(enabled)field.current?.focus({preventScroll:true})
   }}>
     {starting&&<ShellStartup stage={starting}/>}
-    {mode==='shell' && showPrompt && !rawInput && welcome && <div className="gd-shell-welcome">
-      <span>This page runs in your tab’s Linux guest.</span>
-      <button type="button" onClick={()=>{setWelcome(false);field.current?.focus({preventScroll:true})}}>Explore shell</button>
-      <button type="button" disabled={!enabled||!!input} onClick={()=>suggest('debugger')}
-        title="Insert debugger into the prompt. Press Enter to start.">Debug this page ↵</button>
-    </div>}
     <Transcript lines={lines} followRef={follow} label={name+' output'}/>
     {matches&&matches.values.length!==1&&<div className="gd-matches" role="status">
       {matches.values.length?matches.values.slice(Math.max(0,matches.index-3),Math.max(0,matches.index-3)+8)
@@ -289,7 +269,7 @@ function Console({mode,lines,promptText,enabled,showPrompt,rawInput,run,complete
     </div>}
     {showPrompt && <form className="gd-command" onSubmit={send}>
       <span aria-hidden="true">{prompt.map((part,i)=><span key={i} style={part.style}>{part.text}</span>)}</span>
-      <input ref={field} type="text" aria-label={name+' command'} disabled={mode==='gdb'&&!enabled} readOnly={!enabled} value={input} placeholder={rawInput?'Send input to the running command':mode==='shell'?'Enter a Linux command':'Enter a GDB command'} spellCheck={false} autoCapitalize="off" autoComplete="off"
+      <input ref={field} type="text" aria-label={name+' command'} disabled={mode==='gdb'&&!enabled} readOnly={!enabled} value={input} placeholder={rawInput?'Send input to the running command':mode==='shell'?'Enter a Linux command':repeat?'↵ '+repeat:'Enter a GDB command'} spellCheck={false} autoCapitalize="off" autoComplete="off"
         onFocus={()=>{wantsFocus.current=true}} onBlur={cancel} onChange={e=>{cancel();setInput(e.target.value);history.pos=history.lines.length}} onKeyDown={keys}/>
       <button type="submit" aria-label="Run command" title={!input.trim()&&repeat?'Repeat '+repeat+' (Enter)':'Run command (Enter)'} disabled={!enabled||(!rawInput&&!input.trim()&&!repeat)}>{rawInput?'Send':'Run'} ↵</button>
     </form>}
@@ -623,7 +603,7 @@ export default function GdbPanel(props:PanelProps) {
   const toolsAvailable=!!shell||active
   function resume(kind:Parameters<GdbDesk['resume']>[0]){
     if(!stopped||!desk)return
-    commandBox.current?.rememberStep(kind)
+    commandBox.current?.focusWhenReady()
     void desk.resume(kind)
   }
   function shortcut(e: KeyboardEvent<HTMLElement>) {
@@ -664,10 +644,10 @@ export default function GdbPanel(props:PanelProps) {
     {error&&<p role="alert" className="gd-error">{error}</p>}
     {running&&pauseError&&<p role="alert" className="gd-error">{pauseError}</p>}
     <div className="gd-workspace" hidden={!!desk&&!active&&!desk.log.length}>
-      <Console mode={mode} pid={desk?.inferiorPid} lines={desk?.log??shell?.log??[]} promptText={promptText} rawInput={shell?.status==='busy'}
+      <Console mode={mode} pid={desk?.inferiorPid} repeat={desk?.repeatCommand} lines={desk?.log??shell?.log??[]} promptText={promptText} rawInput={shell?.status==='busy'}
         starting={shell?.status==='starting'?(props.pageLive?'shell':'linux'):undefined}
         enabled={desk?stopped:shell.status==='ready'||shell.status==='busy'} showPrompt={desk?active&&desk.status==='stopped':shell.status==='ready'||shell.status==='busy'}
-        run={submit} complete={desk?desk.complete:shell.complete} box={commandBox} covered={toolsAvailable&&drawerOpen} suggest={suggest}/>
+        run={submit} complete={desk?desk.complete:shell.complete} box={commandBox} covered={toolsAvailable&&drawerOpen}/>
       {toolsAvailable&&drawerOpen&&<button type="button" tabIndex={-1} className="gd-drawer-shade" aria-label="Close actions drawer"
         onClick={()=>{setSidebar(false);sideToggle.current?.focus()}}/>}
       {toolsAvailable&&<aside id={sidebarId} className="gd-sidebar" aria-label={desk?'Debugger actions':'Shell actions'} hidden={!sidebarOpen}>

@@ -2,17 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {emptyGdbState} from '../src/homeboot/gdbTypes.ts'
-import {repeatableGdbCommand} from '../src/homeboot/gdbRepeat.ts'
+import {nextGdbCommand} from '../src/homeboot/gdbRepeat.ts'
 const require=createRequire(import.meta.url)
 let JSDOM
 try{({JSDOM}=require(process.env.ZM_JSDOM_PATH||'jsdom'))}catch(e){if(process.env.ZM_JSDOM_PATH||e.code!=='MODULE_NOT_FOUND')throw e}
 
 test('empty Enter repeats execution and inspection, not writes or breakpoint changes',()=>{
   for(const s of ['si','s','ni','n','step','nexti','info registers pc','context regs','p/x $pc','p page.projects[0].name',
-    'si 3','c','continue','finish','list','i r','x/4i $pc','telescope &page 2','ptype page','p/d page.stars'])
-    assert.ok(repeatableGdbCommand(s),s)
-  for(const s of ['','set var page.stars = 7','break draw_title','p draw_title()','p (page.stars = 3)','delete 1','! touch foo','pwndbg'])
-    assert.ok(!repeatableGdbCommand(s),s)
+    'si 3','c','continue','finish','list','i r','telescope &page 2','ptype page','p/d page.stars'])
+    assert.equal(nextGdbCommand(s),s)
+  for(const s of ['','set var page.stars = 7','break draw_title','p draw_title()','p (page.stars = 3)','delete 1','! touch foo','pwndbg','x\nsi'])
+    assert.equal(nextGdbCommand(s),'',s)
+  for(const s of ['x','x/4i $pc','x /3bx &page','x/s page.title'])assert.equal(nextGdbCommand(s),'x')
+  for(const s of ['l','list draw_title','list zm.c:18,19','l +'])assert.equal(nextGdbCommand(s),'list')
+  assert.equal(nextGdbCommand('l -'),'list -')
 })
 
 test('terminal click, temporary disabled/unmounted prompt and explicit empty Enter preserve GDB stepping', {skip:!JSDOM},async()=>{
@@ -48,11 +51,16 @@ test('terminal click, temporary disabled/unmounted prompt and explicit empty Ent
     desk({busy:true});await until(()=>field()?.disabled)
     field().form.requestSubmit();assert.deepEqual(sent,['si'])
     desk({status:'running',busy:true});await until(()=>!field())
-    action.done();action=null;desk({address:'0x4004'});await until(()=>d.activeElement===field())
+    action.done();action=null;desk({address:'0x4004',repeatCommand:'si'});await until(()=>d.activeElement===field())
     assert.equal(field().value,'');assert.equal(button().title,'Repeat si (Enter)')
+    assert.equal(field().placeholder,'↵ si')
     enter(true);assert.deepEqual(sent,['si'],'holding the Enter key cannot advance a second time')
     enter();await tick();enter();await tick()
-    assert.deepEqual(sent,['si','si','si'],'two deliberate empty Enters each step exactly once')
+    assert.deepEqual(sent,['si','',''],'the session receives one blank submission per deliberate Enter')
+    field().dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}))
+    await until(()=>field().value==='si')
+    field().dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))
+    await until(()=>field().value==='')
     desk({status:'running'});await until(()=>!field());outside.focus();desk({address:'0x400c'})
     await until(()=>field());assert.ok(d.activeElement===outside,'deliberate page focus is retained')
     const pre=q('.gd-transcript'),selection=w.getSelection(),range=d.createRange()
@@ -63,15 +71,17 @@ test('terminal click, temporary disabled/unmounted prompt and explicit empty Ent
     q('#root').hidden=false
     desk({inferiorPid:'18'});await until(()=>button().disabled);field().form.requestSubmit()
     assert.equal(sent.length,3,'a fresh inferior cannot inherit empty Enter')
-    desk();await tick();await type('continue');enter();await tick();field().form.requestSubmit()
-    assert.deepEqual(sent.slice(3),['continue','continue'])
+    desk();await tick();await type('continue');enter();await tick()
+    assert.ok(button().disabled,'the prompt cannot guess the next action from the submitted text')
+    desk({repeatCommand:'continue'});await until(()=>!button().disabled);field().form.requestSubmit()
+    assert.deepEqual(sent.slice(3),['continue',''])
     await tick();field().focus();await type('p page.st + 1')
     field().setSelectionRange(9,9)
     assert.equal(tab(),false)
     await until(()=>field().value==='p page.stars + 1')
     assert.equal(field().selectionStart,12)
     assert.equal(sent.length,5,'completing a field must not execute it')
-    await type('set var page.stars = 3');enter();await tick()
+    await type('set var page.stars = 3');enter();desk();await until(()=>button().disabled)
     assert.ok(button().disabled,'writes clear the repeat command')
     w.show({shell});await until(()=>field()?.getAttribute('aria-label')==='Shell command')
     field().focus();await type('cat z');assert.equal(tab(true),true);assert.equal(tab(),false)
